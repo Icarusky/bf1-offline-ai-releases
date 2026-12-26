@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "latest_version": "2.1.0",
+  "tag": "v2.1.0",
+  "channel": "stable",
+  "released_at": "2026-12-26",
+  "notes": "v2.1.0: 行动模式三态隔离与三旗/载具抽血动态平衡、独立服极速跟注与源头改名、载具同帧原子让座与离座自动补驾、换边跨局自动平衡。",
+  "repo_url": "https://github.com/Icarusky/bf1-offline-ai-releases",
+  "changelog_url": "https://raw.githubusercontent.com/Icarusky/bf1-offline-ai-releases/main/CHANGELOG.md",
+  "download_url": "https://github.com/Icarusky/bf1-offline-ai-releases/releases/download/v2.1.0/bf1-ai-patch-v2.1.0.zip",
+  "download_urls": [
+    "https://github.com/Icarusky/bf1-offline-ai-releases/releases/download/v2.1.0/bf1-ai-patch-v2.1.0.zip"
+  ],
+  "sha256": "9B2EA1D662ECC98C88FEFAB64C0BADF5448AF03B19C422771FE91F5C3A117E85",
+  "size": 2157798,
+  "size_bytes": 2157798,
+  "api_asset_url": "https://api.github.com/repos/Icarusky/bf1-offline-ai-releases/releases/assets/945613295"
+}
