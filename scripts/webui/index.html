@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BF1 Bot AI</title>
+  <link rel="stylesheet" href="/style.css?v=2.1.0" />
+</head>
+<body>
+  <div class="app-shell is-overview" id="appShell">
+    <!-- Full-bleed Wallpaper Layer (visible on Overview page, shines under frosted 56px rail) -->
+    <div class="wallpaper-layer" id="wallpaperLayer"></div>
+    <div class="wallpaper-scrim" id="wallpaperScrim"></div>
+
+    <!-- Custom Frameless Dark Titlebar (34px, merges with wallpaper on Overview) -->
+    <header class="titlebar" id="titlebar">
+      <div class="titlebar-brand pywebview-drag-region">
+        <svg class="titlebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="7"/>
+          <line x1="12" y1="2.5" x2="12" y2="6.5"/>
+          <line x1="12" y1="17.5" x2="12" y2="21.5"/>
+          <line x1="2.5" y1="12" x2="6.5" y2="12"/>
+          <line x1="17.5" y1="12" x2="21.5" y2="12"/>
+          <polygon points="12 9.4 14.6 12 12 14.6 9.4 12" fill="currentColor" stroke="none"/>
+        </svg>
+        <span class="titlebar-title">BF1 Bot AI</span>
+      </div>
+      <div class="titlebar-drag pywebview-drag-region" id="titlebarDrag"></div>
+      <div class="titlebar-controls hidden" id="windowControls" aria-label="窗口控制">
+        <button type="button" class="win-btn" id="btnWinMin" title="最小化" aria-label="最小化">
+          <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.2">
+            <line x1="2" y1="6" x2="10" y2="6"/>
+          </svg>
+        </button>
+        <button type="button" class="win-btn" id="btnWinMax" title="最大化" aria-label="最大化">
+          <svg id="iconWinMax" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.2">
+            <rect x="2.2" y="2.2" width="7.6" height="7.6" rx="0.8"/>
+          </svg>
+        </button>
+        <button type="button" class="win-btn win-btn-close" id="btnWinClose" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
+            <line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/>
+            <line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="shell-body">
+    <!-- Left 56px Minimal Icon Rail (1:1 FufuLauncher WinUI 3) -->
+    <aside class="nav-rail" aria-label="主导航">
+      <nav class="rail-top" id="navList">
+        <button class="rail-item active" data-page="overview" data-tip="概览" aria-label="概览">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5L12 3l9 7.5"/>
+            <path d="M5 9.5V19a1 1 0 0 0 1 1h4.5v-5.5h3V20H18a1 1 0 0 0 1-1V9.5"/>
+          </svg>
+        </button>
+
+        <button class="rail-item" data-page="console" data-tip="控制台" aria-label="控制台">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+            <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+            <line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/>
+            <line x1="18" y1="16" x2="22" y2="16"/>
+          </svg>
+        </button>
+
+        <button class="rail-item" data-page="mode" data-tip="模式切换" aria-label="模式切换">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+            <polyline points="2 12 12 17 22 12"/>
+            <polyline points="2 17 12 22 22 17"/>
+          </svg>
+        </button>
+
+        <button class="rail-item" data-page="names" data-tip="名称库" aria-label="名称库">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="3.5"/>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.85"/>
+            <path d="M16.5 3.6a3.5 3.5 0 0 1 0 6.8"/>
+          </svg>
+        </button>
+
+        <button class="rail-item" data-page="about" data-tip="版本与关于" aria-label="版本与关于">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            <line x1="9" y1="7" x2="16" y2="7"/>
+            <line x1="9" y1="11" x2="14" y2="11"/>
+          </svg>
+        </button>
+      </nav>
+
+      <div class="rail-bottom">
+        <div class="rail-status-wrap" id="procStatusWrap" data-tip="游戏未运行" aria-label="游戏运行状态">
+          <span class="proc-dot offline" id="procDot"></span>
+        </div>
+
+        <button class="rail-action-btn" id="btnWallpaperMenu" data-tip="更换主页壁纸" aria-label="更换主页壁纸">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2"/>
+            <circle cx="8.5" cy="9.5" r="1.5"/>
+            <path d="M21 15.5l-4.5-4.5-6 6"/>
+            <path d="M13 15l-2.5-2.5L4 19"/>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Content Viewport -->
+    <main class="main-viewport">
+      <div class="pages-host">
+
+        <!-- ================================================================
+             PAGE 1: 概览 (1:1 FufuLauncher Full-Bleed Wallpaper Home)
+        ================================================================ -->
+        <section class="page page-overview active" id="page-overview">
+          <div class="ov-top">
+            <div class="ov-hero-brand">
+              <h1 class="ov-title">BATTLEFIELD 1</h1>
+              <div class="ov-sub">
+                <span>OFFLINE AI</span>
+                <span class="ov-sub-dot">·</span>
+                <span id="overviewVersion">v2.0.0</span>
+                <span class="ov-sub-dot">·</span>
+                <span id="overviewBaseLabel">未检测到底座</span>
+                <span class="ov-sub-dot">·</span>
+                <span class="ov-game-state" id="overviewGameState">等待游戏启动</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="ov-bottom">
+            <!-- Left Glass Cards Stack (390px) -->
+            <div class="ov-glass-stack">
+              <!-- Card 1: Difficulty Preset -->
+              <div class="glass-card">
+                <div class="glass-card-head">
+                  <div class="title-with-help">
+                    <h2>难度预设</h2>
+                    <button class="help-btn" data-help="difficulty" title="查看难度说明" aria-label="难度说明">?</button>
+                  </div>
+                </div>
+                <div class="diff-seg" id="difficultyGrid">
+                  <button class="diff-seg-btn" data-diff="0">萌新</button>
+                  <button class="diff-seg-btn" data-diff="1">休闲</button>
+                  <button class="diff-seg-btn active" data-diff="2">无限制</button>
+                  <button class="diff-seg-btn" data-diff="3">硬核</button>
+                  <button class="diff-seg-btn diff-hell" data-diff="4">地狱</button>
+                </div>
+              </div>
+
+              <!-- Card 2: Hook Modules & Third-Party Conflict Manager (Collapsible) -->
+              <div class="glass-card hook-mgr-card">
+                <div class="glass-card-head hook-mgr-head" id="btnToggleHookMgr" role="button" tabindex="0">
+                  <div class="title-with-help">
+                    <h2>Hook 模块管理</h2>
+                    <span class="hook-summary-pill" id="lblHookSummary">14/14 启用</span>
+                  </div>
+                  <span class="ghost-link" id="lblHookExpand">展开</span>
+                </div>
+                <div class="hook-mgr-body hidden" id="hookMgrBody">
+                  <div class="hook-conflict-bar">
+                    <span class="hook-conflict-tip">零改盘纯净注入 · 自动跳过第三方插件冲突</span>
+                    <label class="toggle-line">
+                      <input type="checkbox" class="winui-switch" id="swSkipConflicts" checked />
+                      <span class="toggle-state">开</span>
+                    </label>
+                  </div>
+                  <div class="hook-group-list" id="hookGroupList"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Floating Primary Launch Capsule -->
+            <div class="ov-launch-dock">
+              <button class="btn-uninstall-pill hidden" id="btnRollbackAI">局内热卸载</button>
+              <button class="btn-cancel-wait hidden" id="btnCancelLaunch">取消等待</button>
+
+              <button class="launch-capsule" id="btnInjectAI">
+                <svg class="launch-play-icon" viewBox="0 0 24 24" fill="currentColor" width="16" height="16">
+                  <polygon points="6 4 20 12 6 20 6 4"/>
+                </svg>
+                <span id="launchCapsuleText">一键启动游戏</span>
+              </button>
+
+              <div class="launch-capsule running hidden" id="runningCapsule" title="AI 正在对局中运行">
+                <span class="running-pulse"></span>
+                <span id="runningCapsuleText">AI 运行中</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             PAGE 2: 控制台 (双模块解耦：Hook 功能调节 | 底座配置修改)
+        ================================================================ -->
+        <section class="page page-console" id="page-console">
+          <div class="page-inner">
+            <div class="console-header">
+              <div class="winui-seg" id="consoleTabs">
+                <button class="winui-seg-btn active" data-subtab="general">Hook 功能调节（零改盘）</button>
+                <button class="winui-seg-btn" data-subtab="basecfg">底座配置修改（原生）</button>
+              </div>
+              <div class="console-header-actions">
+                <span class="autosave-hint" id="consoleSaveHint"></span>
+                <button class="btn btn-surface btn-sm" id="btnApplyRecommended">恢复推荐</button>
+              </div>
+            </div>
+
+            <!-- Sub-tab A: Hook 功能调节（纯内存热生效，0 字节改游戏目录，完美兼容第三方 MOD） -->
+            <div class="subtab-panel active" id="subtab-general">
+              <div class="console-groups">
+                <!-- 卡 1 · 步兵战斗与战术（纯内存热生效） -->
+                <div class="group-card">
+                  <div class="group-card-eyebrow">步兵武器、战术与兵种（纯内存热生效）</div>
+
+                  <div class="ops-slider-row" style="margin-bottom: 12px;">
+                    <div class="ops-slider-head">
+                      <span>全局 Bot 数量（纯内存热生效，不改 config.txt；0=跟随原生，1–255 最高支持 256 人满服，超过 128 时前 128 走 AI 大脑、其余透传原生）</span>
+                      <span class="ops-val-badge" id="lblGlobalBotCountVal">63 人</span>
+                    </div>
+                    <input type="range" class="winui-slider" id="rngGlobalBotCount" min="0" max="255" step="1" value="63" aria-label="全局 Bot 数量" />
+                  </div>
+
+                  <div class="ops-slider-row" style="margin-bottom: 12px;">
+                    <div class="ops-slider-head">
+                      <span>烟雾密度倍率（Bot 复活后生效 · 保留全图动态自适应 · 默认 100%）</span>
+                      <span class="ops-val-badge" id="lblSmokeDensityVal">100%（默认自适应）</span>
+                    </div>
+                    <input type="range" class="winui-slider" id="rngSmokeDensity" min="0" max="200" step="10" value="100" aria-label="烟雾密度倍率" title="按全图与各兵种基础烟雾比例动态缩放（行动模式攻方支援兵基础烟雾为 0% 保留给杀伤雷）" />
+                  </div>
+
+                  <div class="group-divider"></div>
+
+                  <div class="console-sublabel">武器与装备规则（Bot 复活后生效）</div>
+                  <div class="switch-grid cols-3">
+                    <div class="switch-item">
+                      <span class="switch-label">
+                        <span>高段位强势武器</span>
+                        <button type="button" class="help-btn help-btn-sm" data-help="strongWeapons" aria-label="说明">?</button>
+                      </span>
+                      <label class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swStrongWeapons" checked /><span class="toggle-state">开</span></label>
+                    </div>
+                    <label class="switch-item"><span class="switch-label">允许燃烧弹</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swAllowIncendiary" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">允许闪光弹</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swAllowFlash" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">允许绊雷</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swAllowTripwire" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">允许迫击炮</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swAllowMortar" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">支援优先带弹药箱</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swPreferAmmoCrate" /><span class="toggle-state">关</span></span></label>
+                  </div>
+
+                  <div class="group-divider"></div>
+
+                  <div class="console-sublabel">步兵战术动作（局内实时生效）</div>
+                  <div class="switch-grid cols-3">
+                    <label class="switch-item"><span class="switch-label">近距空仓秒切副武器</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swSidearmSwap" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">掩体蹲伏与支援架枪</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swCrouchBipod" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">三态烟幕视线遮挡</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swSmokeSight" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">Bot 主动战术封烟</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swCustomSmoke" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">杀伤手雷投掷</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swLethalGrenade" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">突击炸药与反甲</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swDynamite" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">侦察定向信号弹</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swFlare" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">允许刺刀冲锋（重启生效）</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swAllowBayonet" checked /><span class="toggle-state">开</span></span></label>
+                  </div>
+
+                  <div class="group-divider"></div>
+
+                  <div class="console-sublabel">兵种准入（至少保留 1 个 · Bot 复活后生效）</div>
+                  <div class="switch-grid cols-4">
+                    <label class="switch-item"><span class="switch-label">突击兵</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swAllowAssault" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">医疗兵</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swAllowMedic" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">支援兵</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swAllowSupport" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">侦察兵</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swAllowScout" checked /><span class="toggle-state">开</span></span></label>
+                  </div>
+                </div>
+
+                <!-- 卡 2 · 载具修复（纯内存热生效） -->
+                <div class="group-card">
+                  <div class="group-card-eyebrow">载具修复与让座（纯内存热生效）</div>
+                  <div class="switch-grid cols-3">
+                    <div class="switch-item">
+                      <span class="switch-label">
+                        <span>固定射界防 360° 穿模</span>
+                        <button type="button" class="help-btn help-btn-sm" data-help="minimalVehFix" aria-label="说明">?</button>
+                      </span>
+                      <label class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swVehTurretArc" checked /><span class="toggle-state">开</span></label>
+                    </div>
+                    <label class="switch-item"><span class="switch-label">载具机枪拟人散布与转速</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swVehTurretNerf" checked /><span class="toggle-state">开</span></span></label>
+                    <div class="switch-item">
+                      <span class="switch-label">
+                        <span>载具人机让座</span>
+                        <button type="button" class="help-btn help-btn-sm" data-help="seatPriority" aria-label="说明">?</button>
+                      </span>
+                      <label class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swSeatPriority" checked /><span class="toggle-state">开</span></label>
+                    </div>
+                  </div>
+                  <div class="ops-slider-row" style="margin-top: 14px;">
+                    <div class="ops-slider-head">
+                      <span>载具反步兵最大射程（80–400m，默认 135m）</span>
+                      <span class="ops-val-badge" id="lblVehMaxDistVal">135 m</span>
+                    </div>
+                    <input type="range" class="winui-slider" id="rngVehMaxDist" min="80" max="400" step="5" value="135" aria-label="载具反步兵最大射程" />
+                  </div>
+                </div>
+
+                <!-- 卡 3 · 行动模式攻防强度 -->
+                <div class="group-card" id="cardOpsBalance">
+                  <div class="group-card-head-row">
+                    <div class="group-card-eyebrow">行动模式攻防强度（默认自动动态平衡）</div>
+                    <button type="button" class="btn btn-surface btn-sm" id="btnOpsAutoReset">恢复自动平衡</button>
+                  </div>
+                  <div class="ops-balance-grid">
+                    <div class="ops-slider-row">
+                      <div class="ops-slider-head">
+                        <span>攻方强度</span>
+                        <span class="ops-val-badge" id="lblOpsAtkVal">自动平衡</span>
+                      </div>
+                      <input type="range" class="winui-slider" id="rngOpsAtk" min="50" max="150" step="5" value="100" aria-label="行动攻方强度" />
+                    </div>
+                    <div class="ops-slider-row">
+                      <div class="ops-slider-head">
+                        <span>守方强度</span>
+                        <span class="ops-val-badge" id="lblOpsDefVal">自动平衡</span>
+                      </div>
+                      <input type="range" class="winui-slider" id="rngOpsDef" min="50" max="150" step="5" value="100" aria-label="行动守方强度" />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 卡 4 · 进阶：五档 Bot 能力微调（可折叠 + 恢复默认） -->
+                <div class="group-card">
+                  <div class="group-card-head-row">
+                    <div class="group-card-eyebrow">进阶 · 五档 Bot 枪法与反应微调（各档独立倍率 · 越小越准/越快）</div>
+                    <div style="display:flex;gap:8px;">
+                      <button type="button" class="btn btn-surface btn-sm" id="btnResetTierTuning">恢复默认</button>
+                      <button type="button" class="btn btn-surface btn-sm" id="btnToggleAdvHook">展开</button>
+                    </div>
+                  </div>
+                  <div class="hidden" id="advHookPanel" style="margin-top: 14px;">
+                    <div class="console-sublabel" style="margin-top: 0; margin-bottom: 10px; opacity: 0.78;">说明：五档从萌新到顶分 PRO 本身已自带由弱到强的原生梯度；1.00x = 保持该档原有水平，滑条是在各自原生梯度上额外按倍率微调（局内实时生效）。</div>
+                    <div class="tier-tuning-list" id="tierTuningList">
+                      <div class="tier-row" data-tier="0">
+                        <div class="tier-name"><strong>1–25</strong><span>萌新兵</span></div>
+                        <div class="tier-slider-col">
+                          <div class="tier-slider-head"><span>枪法散布</span><span class="ops-val-badge" id="lblTierAim0">1.00x</span></div>
+                          <input type="range" class="winui-slider tier-aim-rng" data-tier="0" min="25" max="250" step="5" value="100" />
+                        </div>
+                        <div class="tier-slider-col">
+                          <div class="tier-slider-head"><span>反应延迟</span><span class="ops-val-badge" id="lblTierReact0">1.00x</span></div>
+                          <input type="range" class="winui-slider tier-react-rng" data-tier="0" min="25" max="250" step="5" value="100" />
+                        </div>
+                      </div>
+                      <div class="tier-row" data-tier="1">
+                        <div class="tier-name"><strong>26–60</strong><span>普通步兵</span></div>
+                        <div class="tier-slider-col">
+                          <div class="tier-slider-head"><span>枪法散布</span><span class="ops-val-badge" id="lblTierAim1">1.00x</span></div>
+                          <input type="range" class="winui-slider tier-aim-rng" data-tier="1" min="25" max="250" step="5" value="100" />
+                        </div>
+                        <div class="tier-slider-col">
+                          <div class="tier-slider-head"><span>反应延迟</span><span class="ops-val-badge" id="lblTierReact1">1.00x</span></div>
+                          <input type="range" class="winui-slider tier-react-rng" data-tier="1" min="25" max="250" step="5" value="100" />
+                        </div>
+                      </div>
+                      <div class="tier-row" data-tier="2">
+                        <div class="tier-name"><strong>61–100</strong><span>熟练老兵</span></div>
+                        <div class="tier-slider-col">
+                          <div class="tier-slider-head"><span>枪法散布</span><span class="ops-val-badge" id="lblTierAim2">1.00x</span></div>
+                          <input type="range" class="winui-slider tier-aim-rng" data-tier="2" min="25" max="250" step="5" value="100" />
+                        </div>
+                        <div class="tier-slider-col">
+                          <div class="tier-slider-head"><span>反应延迟</span><span class="ops-val-badge" id="lblTierReact2">1.00x</span></div>
+                          <input type="range" class="winui-slider tier-react-rng" data-tier="2" min="25" max="250" step="5" value="100" />
+                        </div>
+                      </div>
+                      <div class="tier-row" data-tier="3">
+                        <div class="tier-name"><strong>101–139</strong><span>精英骨干</span></div>
+                        <div class="tier-slider-col">
+                          <div class="tier-slider-head"><span>枪法散布</span><span class="ops-val-badge" id="lblTierAim3">1.00x</span></div>
+                          <input type="range" class="winui-slider tier-aim-rng" data-tier="3" min="25" max="250" step="5" value="100" />
+                        </div>
+                        <div class="tier-slider-col">
+                          <div class="tier-slider-head"><span>反应延迟</span><span class="ops-val-badge" id="lblTierReact3">1.00x</span></div>
+                          <input type="range" class="winui-slider tier-react-rng" data-tier="3" min="25" max="250" step="5" value="100" />
+                        </div>
+                      </div>
+                      <div class="tier-row" data-tier="4">
+                        <div class="tier-name"><strong>140–150</strong><span>顶分 PRO</span></div>
+                        <div class="tier-slider-col">
+                          <div class="tier-slider-head"><span>枪法散布</span><span class="ops-val-badge" id="lblTierAim4">1.00x</span></div>
+                          <input type="range" class="winui-slider tier-aim-rng" data-tier="4" min="25" max="250" step="5" value="100" />
+                        </div>
+                        <div class="tier-slider-col">
+                          <div class="tier-slider-head"><span>反应延迟</span><span class="ops-val-badge" id="lblTierReact4">1.00x</span></div>
+                          <input type="range" class="winui-slider tier-react-rng" data-tier="4" min="25" max="250" step="5" value="100" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="tactics-pending-notice">
+                  提示：战术图谱功能正在重构维护中，暂未开放，后续将通过 GitHub 热更新推送。
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-tab B: 底座配置修改（仅修改游戏目录原生 config.txt，零第三方依赖 + 一键还原） -->
+            <div class="subtab-panel" id="subtab-basecfg">
+              <div class="console-groups">
+                <div class="alert-strip info basecfg-banner">
+                  <span>本页仅修改游戏目录原生 <code>config.txt</code>（零第三方插件文件）。首次修改会自动备份原始配置，修改后重启游戏生效。</span>
+                  <div style="display:flex;gap:8px;flex-shrink:0;">
+                    <button type="button" class="btn btn-surface btn-sm" id="btnOpenGameDir">打开目录</button>
+                    <button type="button" class="btn btn-surface btn-sm" id="btnRestoreBaseCfg">一键还原底座默认</button>
+                  </div>
+                </div>
+
+                <div class="group-card">
+                  <div class="group-card-eyebrow">玩家与对局基础（config.txt）</div>
+                  <div class="basecfg-form-grid">
+                    <label class="basecfg-field">
+                      <span>游戏内昵称（Name）</span>
+                      <input type="text" id="inpBasePlayerName" placeholder="英文/数字昵称" autocomplete="off" />
+                    </label>
+                    <label class="basecfg-field">
+                      <span>默认匹配模式（Mode）</span>
+                      <select id="selBaseMatchMode">
+                        <option value="Conquest0">征服 (Conquest0)</option>
+                        <option value="BreakthroughLarge0">行动模式 (BreakthroughLarge0)</option>
+                        <option value="Breakthrough0">闪击行动 (Breakthrough0)</option>
+                        <option value="Rush0">突袭 (Rush0)</option>
+                        <option value="TeamDeathMatch0">团队死斗 (TeamDeathMatch0)</option>
+                        <option value="Domination0">抢攻 (Domination0)</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div class="group-divider"></div>
+
+                  <div class="bot-count-row">
+                    <div class="bot-count-label">
+                      <span>Bot 数量（Count）</span>
+                      <span class="bot-count-hint" id="botCountHint">1–255（推荐 63，255=256人满服）</span>
+                    </div>
+                    <div class="bot-count-controls">
+                      <input type="range" class="winui-slider" id="rngBotCount" min="1" max="255" value="63" aria-label="Bot 数量滑条" />
+                      <div class="winui-numbox">
+                        <input type="number" id="numBotCount" min="1" max="255" value="63" />
+                        <div class="numbox-steppers">
+                          <button type="button" class="num-step" id="btnBotInc" aria-label="增加">
+                            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7.5L6 4.5l3 3"/></svg>
+                          </button>
+                          <button type="button" class="num-step" id="btnBotDec" aria-label="减少">
+                            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 4.5L6 7.5l3-3"/></svg>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="group-divider"></div>
+
+                  <div class="switch-grid cols-3">
+                    <label class="switch-item">
+                      <span class="switch-label">全武器装备解锁（UnlockAll）</span>
+                      <span class="toggle-line">
+                        <input type="checkbox" class="winui-switch base-cfg-switch" id="swBaseUnlockAll" checked />
+                        <span class="toggle-state">开</span>
+                      </span>
+                    </label>
+
+                    <label class="switch-item">
+                      <span class="switch-label">服务器 60Hz 刷新率（默认 30Hz）</span>
+                      <span class="toggle-line">
+                        <input type="checkbox" class="winui-switch base-cfg-switch" id="swBase60Hz" />
+                        <span class="toggle-state">关</span>
+                      </span>
+                    </label>
+
+                    <label class="switch-item">
+                      <span class="switch-label">独立服务器模式（已支持：进图拉起 -server 后点一键启用即全服生效）</span>
+                      <span class="toggle-line">
+                        <input type="checkbox" class="winui-switch base-cfg-switch" id="swBaseDedicated" />
+                        <span class="toggle-state">关</span>
+                      </span>
+                    </label>
+                  </div>
+
+                  <div class="group-divider"></div>
+
+                  <div class="basecfg-field" style="gap:8px;">
+                    <span>自定义底座 DLL 路径（留空则自动识别；若使用第三方代理优化器识别异常可手动指定实际底座 DLL）</span>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                      <input type="text" id="inpCustomBaseDll" readonly placeholder="自动识别（dinput8.dll / 代理链 bf1bot.dll）" style="flex:1;" />
+                      <button type="button" class="btn btn-surface btn-sm" id="btnPickBaseDll">手动选择</button>
+                      <button type="button" class="btn btn-surface btn-sm" id="btnClearBaseDll">恢复自动</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="group-card">
+                  <div class="group-card-head-row">
+                    <div class="group-card-eyebrow">行动模式兵力设置（config.txt [Operations] · -1 为原版默认）</div>
+                    <button type="button" class="btn btn-surface btn-sm" id="btnOpsTicketsReset">一键恢复原版 (-1)</button>
+                  </div>
+                  <div class="basecfg-form-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+                    <label class="basecfg-field">
+                      <span>初始/第1营兵力（InitialTickets）</span>
+                      <input type="number" class="ops-ticket-inp" id="numOpsTkt1" min="-1" max="65535" value="-1" />
+                    </label>
+                    <label class="basecfg-field">
+                      <span>第2营兵力（Battalion2Tickets）</span>
+                      <input type="number" class="ops-ticket-inp" id="numOpsTkt2" min="-1" max="65535" value="-1" />
+                    </label>
+                    <label class="basecfg-field">
+                      <span>第3营兵力（Battalion3Tickets）</span>
+                      <input type="number" class="ops-ticket-inp" id="numOpsTkt3" min="-1" max="65535" value="-1" />
+                    </label>
+                    <label class="basecfg-field">
+                      <span>第4营兵力（Battalion4Tickets）</span>
+                      <input type="number" class="ops-ticket-inp" id="numOpsTkt4" min="-1" max="65535" value="-1" />
+                    </label>
+                    <label class="basecfg-field">
+                      <span>进新区域保底兵力（SectorMinimumTickets）</span>
+                      <input type="number" class="ops-ticket-inp" id="numOpsTktMin" min="-1" max="65535" value="-1" />
+                    </label>
+                    <label class="basecfg-field">
+                      <span>击杀撤退守军返票（RetreatKillTickets）</span>
+                      <input type="number" class="ops-ticket-inp" id="numOpsTktRet" min="-1" max="65535" value="-1" />
+                    </label>
+                  </div>
+                  <div class="perf-tip" style="margin-top:8px;">填 <code>-1</code> 沿用地图原版数值；自定义范围：各营兵力 <code>1–65535</code>，保底与返票 <code>0–65535</code>，写入原生 <code>config.txt</code> 重启/重进对局生效。</div>
+                </div>
+
+                <!-- 性能调节：射线预算与方案 B 动态熔断（纯内存热生效，零改盘） -->
+                <div class="group-card" id="perfTuningCard">
+                  <div class="group-card-eyebrow" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                    <span>性能调节 · 底座射线预算与动态熔断（纯内存热生效）</span>
+                    <span id="perfTuningStatusHint" style="font-size:12px;color:var(--text-secondary);font-weight:400;">默认：8 / 4 / 8（原版不限制）</span>
+                  </div>
+
+                  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+                    <button type="button" class="btn btn-surface btn-sm perf-preset-btn" data-m="8" data-s="4" data-a="8" data-cb="0" data-ms="0.50" data-cs="0">原版不限制（8/4/8 · 默认）</button>
+                    <button type="button" class="btn btn-surface btn-sm perf-preset-btn" data-m="8" data-s="1" data-a="8" data-cb="1" data-ms="0.50" data-cs="0">v0.4 / 低配稳帧（8/1/8 + 0.50ms）</button>
+                    <button type="button" class="btn btn-surface btn-sm perf-preset-btn" data-m="3" data-s="4" data-a="8" data-cb="0" data-ms="0.50" data-cs="0">温和保护（3/4/8）</button>
+                    <button type="button" class="btn btn-surface btn-sm perf-preset-btn" data-m="1" data-s="1" data-a="8" data-cb="0" data-ms="0.50" data-cs="0">纯净防卡（1/1/8）</button>
+                    <button type="button" class="btn btn-surface btn-sm perf-preset-btn" data-m="1" data-s="1" data-a="2" data-cb="0" data-ms="0.50" data-cs="0">极致帧率（1/1/2）</button>
+                    <button type="button" class="btn btn-surface btn-sm perf-preset-btn" data-m="8" data-s="4" data-a="8" data-cb="0" data-ms="0.50" data-cs="1">v0.5.1 省流（开节流 · 适合低配/128+人）</button>
+                  </div>
+
+                  <div id="perfCrowdBox" style="margin-bottom:12px;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.03);border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+                    <label class="switch-item" style="margin:0;">
+                      <span class="switch-label">
+                        <strong>底座人群节流（misaka v0.5.1 · CrowdSchedule）</strong>
+                        <span id="perfCrowdCompatBadge" style="margin-left:8px;font-size:11.5px;color:var(--text-secondary);font-weight:400;"></span>
+                      </span>
+                      <span class="toggle-line">
+                        <input type="checkbox" class="winui-switch" id="swPerfCrowdSchedule" />
+                        <span class="toggle-state">关</span>
+                      </span>
+                    </label>
+                    <div id="perfCrowdDesc" style="margin-top:6px;font-size:12px;line-height:1.55;color:var(--text-secondary);">
+                      <strong>关（推荐）</strong>：放行完整 <code>8/4/8</code> + <code>384</code> 全局射线 + <code>30Hz</code> 刷新，AI 反应更强（CPU 占用略升）；<strong>开（省流）</strong>：启用底座原配 <code>2/0/3</code> + <code>96</code> 射线 + <code>10Hz</code> 降频，适合低配或 128+ 人大服。同步写入 <code>config.txt</code> 并支持局内纯内存热切。
+                    </div>
+                  </div>
+
+                  <div class="switch-grid cols-2" style="margin-bottom:12px;">
+                    <label class="switch-item">
+                      <span class="switch-label">重射线动态熔断保护（纯函数内耗时累加 · v0.4/掉帧时开）</span>
+                      <span class="toggle-line">
+                        <input type="checkbox" class="winui-switch" id="swPerfRayCb" />
+                        <span class="toggle-state">关</span>
+                      </span>
+                    </label>
+                    <div class="bot-count-row" style="margin:0;padding:4px 0;">
+                      <div class="bot-count-label">
+                        <span>单帧熔断阈值（越小越稳帧）</span>
+                        <span class="bot-count-hint" id="lblPerfCbMs">0.50 ms</span>
+                      </div>
+                      <input type="range" class="winui-slider" id="rngPerfCbMs" min="0.30" max="2.00" step="0.05" value="0.50" disabled aria-label="单帧熔断阈值" />
+                    </div>
+                  </div>
+
+                  <div class="group-divider"></div>
+
+                  <div id="perfCrowdOverrideWarn" class="hidden" style="margin-top:10px;padding:8px 12px;border-radius:8px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.42);color:#fbbf24;font-size:12px;line-height:1.55;">
+                    ⚠ <strong>底座人群节流开启中</strong>：下方 <code>8/4/8</code> 滑块配额当前会被 <code>misaka v0.5.1</code> 每帧强制覆写为 <code>2/0/3</code>（且全局射线压至 96、刷新降频至 10Hz）。如需让滑块生效，请关闭上方「底座人群节流」开关。
+                  </div>
+
+                  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:10px;">
+                    <div class="bot-count-row" style="margin:0;">
+                      <div class="bot-count-label">
+                        <span>主射线配额（main_8）</span>
+                        <span class="bot-count-hint" id="lblPerfMain">8 / 8</span>
+                      </div>
+                      <input type="range" class="winui-slider" id="rngPerfMain" min="1" max="8" step="1" value="8" aria-label="主射线配额" />
+                    </div>
+                    <div class="bot-count-row" style="margin:0;">
+                      <div class="bot-count-label">
+                        <span>次级破墙配额（sub_4）</span>
+                        <span class="bot-count-hint" id="lblPerfSub">4 / 4</span>
+                      </div>
+                      <input type="range" class="winui-slider" id="rngPerfSub" min="1" max="4" step="1" value="4" aria-label="次级破墙配额" />
+                    </div>
+                    <div class="bot-count-row" style="margin:0;">
+                      <div class="bot-count-label">
+                        <span>局部导航配额（aux_8）</span>
+                        <span class="bot-count-hint" id="lblPerfAux">8 / 8</span>
+                      </div>
+                      <input type="range" class="winui-slider" id="rngPerfAux" min="2" max="8" step="1" value="8" aria-label="局部导航配额" />
+                    </div>
+                  </div>
+
+                  <div class="group-divider" style="margin-top:14px;"></div>
+
+                  <details style="font-size:12.5px;line-height:1.68;color:var(--text-secondary);margin-top:10px;">
+                    <summary style="cursor:pointer;font-weight:600;color:var(--text-primary);user-select:none;outline:none;">参数含义与调节后果说明（点击展开 · 局内可随时调整，无需重启游戏）</summary>
+                    <ul style="margin:8px 0 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px;">
+                      <li><strong>底座人群节流（仅 misaka v0.5.1 · CrowdSchedule）</strong>：<code>v0.5.1</code> 底座默认开启 <code>[Bots] CrowdSchedule=1</code>，每帧会把 <code>8/4/8</code> 覆写为 <code>2/0/3</code>、全局射线从 <code>384</code> 砍至 <code>96</code>、单 Bot 射线从 <code>3</code> 砍至 <code>1</code> 并降频至 <code>10Hz</code>。<strong>关闭本开关</strong>即可通过纯内存热切 + 写入 <code>config.txt</code> 放行完整 <code>8/4/8</code> 与 <code>30Hz</code>（仍保留引擎自带的 160+ 人极限保护）；低配或 128+ 人大服可随时热切开启省流。<code>v0.4 / v0.5.0</code> 无此机制，不受影响。</li>
+                      <li><strong>动态熔断保护（推荐开启，默认 0.50ms）</strong>：底座的建筑废墟多高度物理射线探测漏写了超时保护，亚眠等巷战图一帧连打 8 次可飙到 30ms+ 直接掉至 10 帧。开启后只精确累计该函数内部真实耗时——<strong>开阔地平缓帧（单次仅 ~0.06ms）会全速跑满 8 次零损失；废墟重灾帧一超阈值立刻叫停本帧剩余重射线</strong>。<em>取舍：阈值越低（如 0.30–0.50ms）帧率越稳，但在刚被炸塌的极复杂废墟中，Bot 感知新墙体坍塌的速度会略微延后约半秒。</em></li>
+                      <li><strong>主射线配额 main_8（原版 8，推荐 8 配合熔断；关熔断时 v0.5 可试 3、v0.4 建议 1）</strong>：同时管重型建筑射线与走廊动态通行门控。开了动态熔断就保持 <strong>8 满血</strong>，既防掉帧又不卡走廊通行；若关闭熔断直接压到 1，在纯净底座上会让高编号槽位 Bot 通行轮转变慢。</li>
+                      <li><strong>次级破墙配额 sub_4（原版 4，v0.4 强烈推荐 1；v0.5 高配可给 4）</strong>：负责次级破墙缺口与垂直攀爬动态边刷新。实机 RTSS 实测它是 <code>v0.4</code> 的二号掉帧大户，压到 1 可让亚眠 1% Low 从 10 帧拉升至 60–70 帧，仅轻微延后新炸开墙洞的发现速度。</li>
+                      <li><strong>局部导航配额 aux_8（原版 8，强烈建议保持 8）</strong>：控制 7 个常规 Bot 局部航点推进、门洞对齐、台阶与轻度脱困函数（原生已自带 0.90ms 超时保护）。<strong>将其砍到 2 会导致纯净底座同时移动的 Bot 减少约 25%（明显变呆）</strong>，除非极低配应急否则不要调低。</li>
+                      <li><strong>关于本启动器全量 Hook 的兜底作用</strong>：挂载本启动器全量 AI 大脑后，<code>Hook I4</code> 会把最多 28 名侧翼与二楼兵分流到独立异步寻路池（完全绕开原生走廊门控），<code>L3Steering</code> 也会在原生航点短暂断流时自动接管前进与脱困，因此<strong>不易出现纯净底座那种原地站桩</strong>；但仍建议保持 <code>aux_8 = 8</code>，让未走 I4 的一楼主力兵保留原生门洞/矮墙微操，减少撞墙盲跳。若想彻底关闭本板块，可在「Hook 模块管理」单独关掉 <strong>微补丁 · 重射线稳帧</strong>（不影响火海友伤修复）。</li>
+                    </ul>
+                  </details>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             PAGE 3: 模式切换
+        ================================================================ -->
+        <section class="page page-mode" id="page-mode">
+          <div class="page-inner">
+            <div class="page-title-bar">
+              <h2>模式切换</h2>
+            </div>
+
+            <!-- Compact Game Directory Strip -->
+            <div class="surface-card dir-box">
+              <div class="dir-strip">
+                <div class="dir-left">
+                  <svg class="dir-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" width="18" height="18">
+                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+                  </svg>
+                  <span class="dir-path" id="lblGameDir">未设定游戏目录</span>
+                </div>
+                <div class="dir-right">
+                  <span class="health-badge" id="healthBadge">检测中</span>
+                  <button class="btn btn-surface btn-sm" id="btnPickDir">更改目录</button>
+                </div>
+              </div>
+
+              <div class="alert-strip warn hidden" id="dllAlertStrip">
+                <span id="dllAlertText"></span>
+              </div>
+
+              <div class="alert-strip warn hidden" id="conflictAlertStrip">
+                <div class="alert-content">
+                  <span id="conflictAlertText"></span>
+                  <div class="conflict-tags" id="conflictTags"></div>
+                </div>
+                <button class="btn btn-accent btn-sm" id="btnStashThirdparty">一键隔离</button>
+              </div>
+
+              <div class="alert-strip info hidden" id="restoreStashStrip">
+                <span>已隔离的第三方插件保存在暂存目录</span>
+                <button class="btn btn-surface btn-sm" id="btnRestoreThirdparty">恢复插件</button>
+              </div>
+            </div>
+
+            <!-- Two Symmetric Mode Cards -->
+            <div class="mode-grid">
+              <div class="surface-card mode-card" id="cardOfflineMode">
+                <div class="mode-card-head">
+                  <div class="mode-icon offline">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="22" height="22">
+                      <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>
+                    </svg>
+                  </div>
+                  <span class="mode-badge hidden" id="tagOfflineActive">当前模式</span>
+                </div>
+                <h3>离线模式</h3>
+                <p>部署离线 AI 底座文件，自动备份原版并在切换时无损恢复。</p>
+                <button class="btn btn-accent btn-block" id="btnDeployOffline">切换为离线模式</button>
+              </div>
+
+              <div class="surface-card mode-card" id="cardOnlineMode">
+                <div class="mode-card-head">
+                  <div class="mode-icon online">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="22" height="22">
+                      <path d="M12 21s7-3.6 7-9V6l-7-3-7 3v6c0 5.4 7 9 7 9z"/>
+                      <path d="M9.2 12.2l2 2 3.8-4"/>
+                    </svg>
+                  </div>
+                  <span class="mode-badge green hidden" id="tagOnlineActive">当前模式</span>
+                </div>
+                <h3>在线模式</h3>
+                <p>暂存离线核心并零残留清理，完整保留个人配置，安全切回正版联机。</p>
+                <button class="btn btn-surface btn-block" id="btnSwitchOnline">切换为在线模式</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             PAGE 4: 名称库
+        ================================================================ -->
+        <section class="page page-names" id="page-names">
+          <div class="page-inner names-layout">
+            <div class="names-toolbar">
+              <div class="names-meta">
+                <h2>名称库</h2>
+                <span class="names-count-pill">共 <strong id="lblNamesCount">0</strong> 个名称</span>
+              </div>
+              <div class="toolbar-actions">
+                <input type="file" id="fileImportNames" accept=".txt" class="hidden" />
+                <button class="btn btn-surface btn-sm" id="btnImportNames">导入 .txt</button>
+                <button class="btn btn-surface btn-sm" id="btnRestoreNames">恢复默认</button>
+                <button class="btn btn-accent btn-sm" id="btnSaveNames">保存</button>
+                <button class="btn btn-surface btn-sm" id="btnApplyNamesLive">局内刷新</button>
+              </div>
+            </div>
+            <div class="names-tips-card">
+              <div class="names-tips-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16">
+                  <circle cx="12" cy="12" r="9"/>
+                  <line x1="12" y1="16" x2="12" y2="12"/>
+                  <circle cx="12" cy="8.2" r="0.6" fill="currentColor"/>
+                </svg>
+              </div>
+              <ul class="names-tips-list">
+                <li><strong>全底座通用（v0.4 / v0.5 / v0.5.1）：</strong>直接读取下方自定义名称库（<code>data/bot_names.txt</code>）；<code>data/</code> 目录已内置原版经典默认名池与国人亚服玩家风格名池（<code>bot_names_cn.txt</code>），点击「导入 .txt」可直接打开 <code>data/</code> 目录挑选；词条少于场上 Bot 数或为空时自动以内置名池无缝补齐，保证 0 重名；</li>
+                <li>每行填写一个纯英文/数字/下划线昵称（以 <code>#</code> 开头为注释）；<code>v0.5.1</code> 源头改名支持最长 <strong>15 字符</strong>（高分段 Lv.140+ 自动佩戴 <code>[PRO]</code> 前缀并优先匹配 ≤10 字符词条防截断），<code>v0.4 / v0.5.0</code> 原地安全改名自动截断至 ≤9 字符防寒霜堆溢出；</li>
+                <li>点击「导入 .txt」或「保存」后，<code>v0.5.1</code> 将在<strong>下局开局 / 换图 / Bot 重新创建</strong>时自动热加载生效，<code>v0.4 / v0.5.0</code> 约 2 秒内自动原地刷新。</li>
+              </ul>
+            </div>
+            <textarea id="txtNamesEditor" class="names-editor" spellcheck="false" placeholder="每行 1 个英文/数字昵称（建议 3–18 字符）"></textarea>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             PAGE 5: 版本与关于 (1:1 FufuLauncher Left Tree + Right Reader)
+        ================================================================ -->
+        <section class="page page-about" id="page-about">
+          <div class="docs-shell">
+            <!-- Left 230px Tree Sidebar -->
+            <aside class="docs-tree-pane">
+              <div class="docs-search-box">
+                <svg class="docs-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="14" height="14">
+                  <circle cx="11" cy="11" r="7"/>
+                  <line x1="20" y1="20" x2="16.2" y2="16.2"/>
+                </svg>
+                <input type="text" id="inpDocsSearch" placeholder="搜索版本或内容..." autocomplete="off" />
+              </div>
+
+              <div class="docs-tree-list" id="docsTreeList">
+                <button class="tree-item" data-doc-id="about-project">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" width="15" height="15">
+                    <circle cx="12" cy="12" r="9"/>
+                    <line x1="12" y1="16" x2="12" y2="12"/>
+                    <circle cx="12" cy="8.2" r="0.6" fill="currentColor"/>
+                  </svg>
+                  <span>关于项目</span>
+                </button>
+
+                <div class="tree-group-header">
+                  <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" width="11" height="11">
+                    <path d="M3 4.5L6 7.5l3-3"/>
+                  </svg>
+                  <span>版本</span>
+                </div>
+
+                <div class="tree-version-list" id="treeVersionList">
+                  <!-- Populated from /api/changelog -->
+                </div>
+              </div>
+            </aside>
+
+            <!-- Right Reading Area -->
+            <div class="docs-reader-pane">
+              <div class="docs-reader-top">
+                <div class="docs-title-block">
+                  <h1 class="docs-reader-title" id="docsReaderTitle">v1.0.0</h1>
+                  <div class="docs-meta-pills" id="docsMetaPills">
+                    <span class="meta-pill">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                        <circle cx="12" cy="7" r="4"/>
+                      </svg>
+                      <span id="docsAuthor">icarusky</span>
+                    </span>
+                    <span class="meta-pill" id="docsDatePill">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13">
+                        <rect x="3" y="4" width="18" height="18" rx="2"/>
+                        <line x1="16" y1="2" x2="16" y2="6"/>
+                        <line x1="8" y1="2" x2="8" y2="6"/>
+                        <line x1="3" y1="10" x2="21" y2="10"/>
+                      </svg>
+                      <span id="docsDate">2026-12-09</span>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="docs-update-actions">
+                  <button class="btn btn-surface btn-sm" id="btnCheckUpdate">检查更新</button>
+                  <button class="btn btn-accent btn-sm hidden" id="btnApplyRemote">立即更新</button>
+                  <div class="docs-sub-actions">
+                    <button class="ghost-link muted" id="btnApplyLocalZip">本地补丁</button>
+                    <span class="sub-sep">·</span>
+                    <button class="ghost-link muted" id="btnRollbackUpdate">回滚</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="remote-note hidden" id="remoteResultBox"></div>
+
+              <div class="docs-reader-body" id="docsReaderBody">
+                <!-- Populated dynamically: either Changelog version or About Project -->
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Collapsible Bottom Log Drawer (Ultra-slim, collapsed by default) -->
+      <div class="log-drawer collapsed" id="logDrawer">
+        <button class="log-drawer-bar" id="btnToggleLog">
+          <span class="log-bar-left">
+            <span class="log-bar-dot"></span>
+            <span class="log-bar-label">运行日志</span>
+            <span class="log-latest-preview" id="logLatestPreview">就绪</span>
+          </span>
+          <span class="log-bar-right" id="logToggleText">展开</span>
+        </button>
+        <div class="log-drawer-body" id="logDrawerBody"></div>
+      </div>
+    </main>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Reusable Modal -->
+  <div class="modal-backdrop hidden" id="modalBackdrop">
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="modalTitle">说明</h3>
+        <button class="modal-close" id="btnModalClose" aria-label="关闭">&times;</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer" id="modalFooter">
+        <button class="btn btn-accent btn-sm" id="btnModalOk">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=2.1.0"></script>
+</body>
+</html>

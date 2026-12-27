@@ -1,17 +1,20 @@
 {
   "schema_version": 1,
-  "latest_version": "2.1.1",
-  "tag": "v2.1.1",
+  "latest_version": "2.1.2",
+  "tag": "v2.1.2",
   "channel": "stable",
-  "released_at": "2026-12-26",
-  "notes": "v2.1.1: 性能调节新增 misaka v0.5.1 底座人群节流开关（CrowdSchedule）；恢复突击兵原生反坦克/反装甲列车集火；修复侦查远距离稳镜/风阻与200m反狙；解锁非支援残血掩体趴地、高阶Bot绕敌侧翼/后方袭击与正面突围并重、突击拐角炸药，并修复自定义名称库。",
+  "released_at": "2026-12-27",
+  "notes": "v2.1.2: 热更新新增 Ed25519 数字签名校验与 jsDelivr 备用清单源，老版直接软件内一键热更即可启用。",
   "repo_url": "https://github.com/Icarusky/bf1-offline-ai-releases",
   "changelog_url": "https://raw.githubusercontent.com/Icarusky/bf1-offline-ai-releases/main/CHANGELOG.md",
-  "download_url": "https://github.com/Icarusky/bf1-offline-ai-releases/releases/download/v2.1.1/bf1-ai-patch-v2.1.1.zip",
+  "download_url": "https://github.com/Icarusky/bf1-offline-ai-releases/releases/download/v2.1.2/bf1-ai-patch-v2.1.2.zip",
   "download_urls": [
-    "https://github.com/Icarusky/bf1-offline-ai-releases/releases/download/v2.1.1/bf1-ai-patch-v2.1.1.zip"
+    "https://github.com/Icarusky/bf1-offline-ai-releases/releases/download/v2.1.2/bf1-ai-patch-v2.1.2.zip"
   ],
-  "sha256": "0DA7F86C2AB2450FA26A7B7038CF69F189E82707342791043C9E986DBE0C98E8",
-  "size": 2178898,
-  "size_bytes": 2178898
+  "sha256": "306283CFCE137DABBFBB74ECFDC0EDBBB02286D18F4D94823FA4AB59849E1138",
+  "size": 6215275,
+  "size_bytes": 6215275,
+  "sig_alg": "ed25519",
+  "sig_key_id": "bf1-rel-2026-v1",
+  "signature": "9KmIL3hYKqSw4Gcm3RHzDgF58UIs0bjwFfjOiwr/ECyfHgk3fpCrrBZko/1c9qOU/VJ4+pNV3gJtrZ+OYNliAg=="
 }

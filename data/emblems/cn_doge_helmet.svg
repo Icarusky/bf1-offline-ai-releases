@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <circle cx="128" cy="128" r="114" fill="#365314" stroke="#A3E635" stroke-width="6"/>
+  <!-- Doge face -->
+  <ellipse cx="128" cy="150" rx="76" ry="68" fill="#F59E0B" stroke="#78350F" stroke-width="6"/>
+  <ellipse cx="128" cy="170" rx="46" ry="38" fill="#FEF3C7"/>
+  <!-- Brodie WWI Helmet -->
+  <ellipse cx="128" cy="100" rx="100" ry="20" fill="#4D5D3B" stroke="#1F291A" stroke-width="6"/>
+  <path d="M62 96 C66 46 190 46 194 96 Z" fill="#5D6F47" stroke="#1F291A" stroke-width="6"/>
+  <!-- Side eyes -->
+  <circle cx="96" cy="140" r="10" fill="#FFFFFF" stroke="#18181B" stroke-width="3"/>
+  <circle cx="92" cy="140" r="5" fill="#18181B"/>
+  <circle cx="160" cy="140" r="10" fill="#FFFFFF" stroke="#18181B" stroke-width="3"/>
+  <circle cx="156" cy="140" r="5" fill="#18181B"/>
+  <ellipse cx="128" cy="162" rx="12" ry="8" fill="#18181B"/>
+  <path d="M112 182 Q128 194 144 182" fill="none" stroke="#78350F" stroke-width="5" stroke-linecap="round"/>
+</svg>

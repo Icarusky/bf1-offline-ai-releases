@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <circle cx="128" cy="128" r="114" fill="#27272A" stroke="#D97706" stroke-width="8"/>
+  <!-- Helmet + Gas mask -->
+  <path d="M56 108 C60 50 196 50 200 108 Z" fill="#52525B" stroke="#18181B" stroke-width="6"/>
+  <ellipse cx="128" cy="144" rx="56" ry="52" fill="#3F3F46" stroke="#18181B" stroke-width="6"/>
+  <!-- Goggles -->
+  <circle cx="102" cy="132" r="20" fill="#F59E0B" stroke="#18181B" stroke-width="6"/>
+  <circle cx="154" cy="132" r="20" fill="#F59E0B" stroke="#18181B" stroke-width="6"/>
+  <!-- Filter canister -->
+  <rect x="108" y="166" width="40" height="44" rx="8" fill="#71717A" stroke="#18181B" stroke-width="5"/>
+  <line x1="116" y1="180" x2="140" y2="180" stroke="#18181B" stroke-width="4"/>
+  <line x1="116" y1="194" x2="140" y2="194" stroke="#18181B" stroke-width="4"/>
+</svg>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="gRem" cx="50%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#93C5FD"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </radialGradient>
+  </defs>
+  <circle cx="128" cy="128" r="114" fill="url(#gRem)" stroke="#F8FAFC" stroke-width="8"/>
+  <!-- Hair silhouette -->
+  <path d="M62 126 C62 66 194 66 194 126 C194 174 176 204 162 214 L94 214 C80 204 62 174 62 126 Z" fill="#60A5FA" stroke="#1E3A8A" stroke-width="5"/>
+  <!-- Face -->
+  <ellipse cx="128" cy="146" rx="44" ry="48" fill="#FFF1F2"/>
+  <!-- Bangs covering one eye -->
+  <path d="M80 108 Q128 84 176 110 Q146 134 134 152 Q112 126 80 108 Z" fill="#3B82F6"/>
+  <!-- Right anime eye -->
+  <ellipse cx="146" cy="150" rx="10" ry="13" fill="#1E40AF"/>
+  <circle cx="143" cy="145" r="4" fill="#FFFFFF"/>
+  <!-- Maid headband & pink ribbon -->
+  <path d="M72 94 Q128 60 184 94" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>
+  <polygon points="164,76 188,62 184,90" fill="#F472B6"/>
+  <polygon points="164,76 144,64 150,90" fill="#F472B6"/>
+  <circle cx="164" cy="76" r="7" fill="#EC4899"/>
+</svg>

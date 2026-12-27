@@ -1,0 +1,11 @@
+{
+  "version": "2.1.2",
+  "channel": "stable",
+  "released_at": "2026-12-27",
+  "update_url": "https://raw.githubusercontent.com/Icarusky/bf1-offline-ai-releases/main/update_manifest.json",
+  "update_urls": [
+    "https://raw.githubusercontent.com/Icarusky/bf1-offline-ai-releases/main/update_manifest.json",
+    "https://cdn.jsdelivr.net/gh/Icarusky/bf1-offline-ai-releases@main/update_manifest.json"
+  ],
+  "applied_patches": []
+}

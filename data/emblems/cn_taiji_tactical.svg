@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <circle cx="128" cy="128" r="106" fill="#F8FAFC" stroke="#18181B" stroke-width="8"/>
+  <path d="M128 22 A106 106 0 0 1 128 234 A53 53 0 0 1 128 128 A53 53 0 0 0 128 22 Z" fill="#18181B"/>
+  <circle cx="128" cy="75" r="16" fill="#F8FAFC"/>
+  <circle cx="128" cy="181" r="16" fill="#18181B"/>
+  <!-- Crosshair overlay -->
+  <line x1="128" y1="8" x2="128" y2="248" stroke="#EF4444" stroke-width="4" opacity="0.8"/>
+  <line x1="8" y1="128" x2="248" y2="128" stroke="#EF4444" stroke-width="4" opacity="0.8"/>
+  <circle cx="128" cy="128" r="34" fill="none" stroke="#EF4444" stroke-width="4"/>
+</svg>

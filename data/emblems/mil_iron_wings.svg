@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <circle cx="128" cy="128" r="114" fill="#1C1917" stroke="#A8A29E" stroke-width="8"/>
+  <path d="M26 108 L104 118 L96 138 L38 134 Z M44 142 L100 144 L94 160 L56 158 Z" fill="#E7E5E4"/>
+  <path d="M230 108 L152 118 L160 138 L218 134 Z M212 142 L156 144 L162 160 L200 158 Z" fill="#E7E5E4"/>
+  <polygon points="128,74 162,128 128,182 94,128" fill="#B45309" stroke="#FDE68A" stroke-width="6"/>
+  <text x="128" y="138" text-anchor="middle" font-family="Impact,sans-serif" font-size="28" fill="#FFFBEB">BF1</text>
+</svg>

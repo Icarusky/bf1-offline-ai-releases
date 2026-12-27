@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <circle cx="128" cy="128" r="114" fill="#18181B" stroke="#DC2626" stroke-width="10"/>
+  <circle cx="128" cy="128" r="98" fill="none" stroke="#F59E0B" stroke-width="4"/>
+  <path d="M68 170 C48 118 78 62 132 58 C184 54 206 100 186 144 C170 180 124 196 92 174 C76 164 78 136 98 130 C118 124 134 140 124 154" fill="none" stroke="#F59E0B" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="152" cy="96" r="12" fill="#EF4444"/>
+  <text x="128" y="218" text-anchor="middle" font-family="KaiTi,SimSun,serif" font-size="30" font-weight="900" fill="#FDE047">龍</text>
+</svg>

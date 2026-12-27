@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="gY" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FFF176"/>
+      <stop offset="70%" stop-color="#FBC02D"/>
+      <stop offset="100%" stop-color="#E65100"/>
+    </radialGradient>
+  </defs>
+  <circle cx="128" cy="128" r="108" fill="url(#gY)" stroke="#6D3B00" stroke-width="8"/>
+  <!-- Rosy cheeks -->
+  <ellipse cx="64" cy="144" rx="22" ry="12" fill="#FF6E6E" opacity="0.65"/>
+  <ellipse cx="192" cy="144" rx="22" ry="12" fill="#FF6E6E" opacity="0.65"/>
+  <!-- Eyebrows -->
+  <path d="M54 88 Q82 70 108 86" fill="none" stroke="#4E2A00" stroke-width="7" stroke-linecap="round"/>
+  <path d="M148 86 Q174 70 202 88" fill="none" stroke="#4E2A00" stroke-width="7" stroke-linecap="round"/>
+  <!-- Side-glance eyes -->
+  <path d="M56 116 Q84 96 112 114 Q84 126 56 116 Z" fill="#FFFFFF" stroke="#4E2A00" stroke-width="5"/>
+  <circle cx="68" cy="114" r="9" fill="#2B1600"/>
+  <path d="M144 114 Q172 96 200 116 Q172 126 144 114 Z" fill="#FFFFFF" stroke="#4E2A00" stroke-width="5"/>
+  <circle cx="158" cy="114" r="9" fill="#2B1600"/>
+  <!-- Smug wide grin -->
+  <path d="M68 156 Q128 210 188 156" fill="none" stroke="#4E2A00" stroke-width="9" stroke-linecap="round"/>
+</svg>

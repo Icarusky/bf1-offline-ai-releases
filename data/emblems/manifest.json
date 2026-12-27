@@ -1,0 +1,146 @@
+[
+  {
+    "id": "pro_elite_crest",
+    "name_zh": "[PRO] 战排专属 · 黑金鹰翼盾徽",
+    "category": "platoon_pro",
+    "exclusive_platoon": "PRO",
+    "min_rank": 140,
+    "weight": 0,
+    "file": "pro_elite_crest.svg"
+  },
+  {
+    "id": "cn_huaji",
+    "name_zh": "经典滑稽（亚服整活顶流）",
+    "category": "meme_cn",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 12,
+    "file": "cn_huaji.svg"
+  },
+  {
+    "id": "cn_panda_smug",
+    "name_zh": "墨镜熊猫头（国区表情包）",
+    "category": "meme_cn",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 12,
+    "file": "cn_panda_smug.svg"
+  },
+  {
+    "id": "cn_shutiao",
+    "name_zh": "捞薯条警告（战地1名梗）",
+    "category": "meme_cn",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 11,
+    "file": "cn_shutiao.svg"
+  },
+  {
+    "id": "cn_doge_helmet",
+    "name_zh": "钢盔柴犬（一战 Doge）",
+    "category": "meme_cn",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 10,
+    "file": "cn_doge_helmet.svg"
+  },
+  {
+    "id": "cn_qu_seal",
+    "name_zh": "朱红印章「区」（亚服名梗）",
+    "category": "meme_cn",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 9,
+    "file": "cn_qu_seal.svg"
+  },
+  {
+    "id": "cn_medic_cross",
+    "name_zh": "别跳过复活（医疗兵之怒）",
+    "category": "meme_cn",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 9,
+    "file": "cn_medic_cross.svg"
+  },
+  {
+    "id": "acg_blue_maid",
+    "name_zh": "蓝发女仆缎带（二次元经典）",
+    "category": "acg",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 12,
+    "file": "acg_blue_maid.svg"
+  },
+  {
+    "id": "acg_cat_girl",
+    "name_zh": "猫耳霓虹萌徽（亚服热门）",
+    "category": "acg",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 11,
+    "file": "acg_cat_girl.svg"
+  },
+  {
+    "id": "acg_fox_mask",
+    "name_zh": "绯红妖狐面具（国风二次元）",
+    "category": "acg",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 10,
+    "file": "acg_fox_mask.svg"
+  },
+  {
+    "id": "acg_star_ribbon",
+    "name_zh": "星月双翼徽（清新二次元）",
+    "category": "acg",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 9,
+    "file": "acg_star_ribbon.svg"
+  },
+  {
+    "id": "cn_red_star",
+    "name_zh": "金边红星麦穗（国区硬核风）",
+    "category": "cn_military",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 10,
+    "file": "cn_red_star.svg"
+  },
+  {
+    "id": "cn_dragon_gold",
+    "name_zh": "赤金龙徽（国风战排）",
+    "category": "cn_military",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 9,
+    "file": "cn_dragon_gold.svg"
+  },
+  {
+    "id": "cn_taiji_tactical",
+    "name_zh": "战术太极准星（国风狙神）",
+    "category": "cn_military",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 9,
+    "file": "cn_taiji_tactical.svg"
+  },
+  {
+    "id": "mil_bf1_skull",
+    "name_zh": "一战防毒面具（战地1经典）",
+    "category": "bf1_classic",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 10,
+    "file": "mil_bf1_skull.svg"
+  },
+  {
+    "id": "mil_iron_wings",
+    "name_zh": "王牌铁血双翼（老兵勋章）",
+    "category": "bf1_classic",
+    "exclusive_platoon": null,
+    "min_rank": 1,
+    "weight": 9,
+    "file": "mil_iron_wings.svg"
+  }
+]

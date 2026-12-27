@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <circle cx="128" cy="128" r="114" fill="#18181B" stroke="#EF4444" stroke-width="8"/>
+  <!-- Fox mask -->
+  <path d="M56 72 L96 106 L160 106 L200 72 L192 152 L128 220 L64 152 Z" fill="#F8FAFC" stroke="#991B1B" stroke-width="6"/>
+  <polygon points="68,84 92,104 74,116" fill="#DC2626"/>
+  <polygon points="188,84 164,104 182,116" fill="#DC2626"/>
+  <!-- Forehead mark -->
+  <path d="M128 110 L138 130 L128 144 L118 130 Z" fill="#DC2626"/>
+  <!-- Narrow eyes -->
+  <path d="M78 144 Q100 132 116 148 Q98 156 78 144 Z" fill="#18181B"/>
+  <path d="M178 144 Q156 132 140 148 Q158 156 178 144 Z" fill="#18181B"/>
+  <!-- Cheek red lines -->
+  <path d="M74 164 L104 176 M182 164 L152 176" stroke="#DC2626" stroke-width="6" stroke-linecap="round"/>
+</svg>

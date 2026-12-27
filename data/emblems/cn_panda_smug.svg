@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <circle cx="62" cy="64" r="32" fill="#18181B"/>
+  <circle cx="194" cy="64" r="32" fill="#18181B"/>
+  <ellipse cx="128" cy="140" rx="94" ry="86" fill="#FAFAFA" stroke="#18181B" stroke-width="10"/>
+  <!-- Pixel sunglasses -->
+  <rect x="46" y="108" width="164" height="10" fill="#111111"/>
+  <rect x="54" y="116" width="62" height="32" rx="4" fill="#111111"/>
+  <rect x="140" y="116" width="62" height="32" rx="4" fill="#111111"/>
+  <rect x="64" y="122" width="16" height="6" fill="#FFFFFF"/>
+  <rect x="150" y="122" width="16" height="6" fill="#FFFFFF"/>
+  <!-- Nose & smirk -->
+  <ellipse cx="128" cy="164" rx="14" ry="9" fill="#18181B"/>
+  <path d="M98 186 Q128 206 164 182" fill="none" stroke="#18181B" stroke-width="8" stroke-linecap="round"/>
+</svg>
