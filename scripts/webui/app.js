@@ -83,7 +83,7 @@ const HELP_CONTENT = {
   },
   seatPriority: {
     title: "载具人机让座",
-    html: `<p>玩家首次登上<strong>同队人机</strong>驾驶的载具乘客位时，人机会自动让出驾驶位并挪至空位/炮手位（满员巨兽与飞机不做强退）；玩家离开驾驶位或切去炮手位时，车内同队人机会自动补位继续驾驶。</p>`,
+    html: `<p>1. 玩家首次登上<strong>同队人机</strong>驾驶的载具乘客位时，人机会自动让出驾驶位并挪至空位/炮手位；<br>2. 车内按 <strong>F1–F8</strong> 切往被同队人机占住的任意座位（含从炮手位按 <strong>F1</strong> 切回驾驶位）时，支持同帧自动平移或互换（满员巨兽与飞机保底不强退，绝不踢真人队友或敌方）；<br>3. 玩家离开驾驶位或切去炮手位时，车内同队人机会自动补位防跳车，随时可按 <strong>F1</strong> 切回驾驶位（同时支持本地房主与 <code>-server</code> 独立服）。</p>`,
   },
   artyTruck: {
     title: "孤儿车",
@@ -99,7 +99,7 @@ const HELP_CONTENT = {
   },
   minimalVehFix: {
     title: "载具极简定点修复",
-    html: `<p>仅挂载 5 条最小必要载具钩子，尊重底座原生驾驶寻路：<br>1. <strong>防 360° 炮塔穿模</strong>：对固定射界车体施加相对车体射界钳制；<br>2. <strong>机枪拟人平衡</strong>：限制炮塔瞬甩、补齐换靶反应延迟与反步兵最大射程上限（反甲与防空豁免）。</p>`,
+    html: `<p>仅挂载最小必要载具钩子，尊重底座原生驾驶寻路：<br>1. <strong>防 360° 炮塔穿模</strong>：对固定射界车体施加相对车体射界钳制；<br>2. <strong>机枪拟人平衡</strong>：限制炮塔瞬甩、补齐换靶反应延迟与反步兵最大射程上限（反甲与防空豁免）；<br>3. <strong>固定武器准入（v0.5.1）</strong>：支持局内热开关禁止 AI 使用防空炮（AA）或野战/堡垒炮。</p>`,
   },
 };
 
@@ -717,6 +717,7 @@ function applyGameplayToForm(d) {
   setChk("#swAllowIncendiary", d.allow_incendiary, true);
   setChk("#swStrongWeapons", d.strong_weapons, true);
   setChk("#swAllowAA", d.allow_aa, true);
+  setChk("#swAllowStationaryAll", d.allow_stationary_all, true);
   setChk("#swV05VehicleFix", d.v04_v05_vehicle_fix, true);
   setChk("#swAllowFlash", d.allow_flash, true);
   setChk("#swAllowTripwire", d.allow_tripwire, true);
@@ -774,12 +775,16 @@ function collectGameplayPayload() {
   }
   const vehArc = getChk("#swVehTurretArc", true);
   const vehNerf = getChk("#swVehTurretNerf", true);
+  const allowAA = getChk("#swAllowAA", true);
+  const allowStationaryAll = getChk("#swAllowStationaryAll", true);
   return {
     game_dir: state.gameDir,
     hook_only: true,
     allow_incendiary: getChk("#swAllowIncendiary", true),
     strong_weapons: getChk("#swStrongWeapons", true),
-    v04_v05_vehicle_fix: vehArc || vehNerf,
+    allow_aa: allowAA,
+    allow_stationary_all: allowStationaryAll,
+    v04_v05_vehicle_fix: vehArc || vehNerf || !allowAA || !allowStationaryAll,
     allow_flash: getChk("#swAllowFlash", true),
     allow_tripwire: getChk("#swAllowTripwire", true),
     allow_mortar: getChk("#swAllowMortar", true),
@@ -824,6 +829,7 @@ function applyBaseConfigToForm(d) {
   if ($("#numOpsTkt4")) $("#numOpsTkt4").value = String(d.ops_battalion4_tickets ?? -1);
   if ($("#numOpsTktMin")) $("#numOpsTktMin").value = String(d.ops_sector_min_tickets ?? -1);
   if ($("#numOpsTktRet")) $("#numOpsTktRet").value = String(d.ops_retreat_kill_tickets ?? -1);
+  if ($("#lblBaseCfgPath")) $("#lblBaseCfgPath").textContent = d.config_path || "未检测到游戏目录";
   syncAllToggleLabels();
 }
 

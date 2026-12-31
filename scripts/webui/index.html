@@ -296,6 +296,8 @@
                       </span>
                       <label class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swSeatPriority" checked /><span class="toggle-state">开</span></label>
                     </div>
+                    <label class="switch-item"><span class="switch-label">允许 AI 使用防空炮（AA）</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swAllowAA" checked /><span class="toggle-state">开</span></span></label>
+                    <label class="switch-item"><span class="switch-label">允许 AI 使用野战/堡垒炮</span><span class="toggle-line"><input type="checkbox" class="winui-switch hook-ctrl-switch" id="swAllowStationaryAll" checked /><span class="toggle-state">开</span></span></label>
                   </div>
                   <div class="ops-slider-row" style="margin-top: 14px;">
                     <div class="ops-slider-head">
@@ -532,7 +534,11 @@
                       <input type="number" class="ops-ticket-inp" id="numOpsTktRet" min="-1" max="65535" value="-1" />
                     </label>
                   </div>
-                  <div class="perf-tip" style="margin-top:8px;">填 <code>-1</code> 沿用地图原版数值；自定义范围：各营兵力 <code>1–65535</code>，保底与返票 <code>0–65535</code>，写入原生 <code>config.txt</code> 重启/重进对局生效。</div>
+                  <div class="perf-tip" style="margin-top:8px;">
+                    <strong>说明：</strong><code>-1</code> = 保持地图原版默认兵力；<code>InitialTickets</code> 仅修改第 1 营，第 2/3/4 营需分别填写（各营 <code>1–65535</code>，保底与返票 <code>0–65535</code>）。<br>
+                    <strong>⚠️ 生效条件：</strong>底座仅在进程启动时读取一次 <code>config.txt</code>（<code>startup_only=1</code>），修改后<strong>必须彻底退出并重新启动游戏进程</strong>才会生效，仅重进对局或换图无效。<br>
+                    <span>当前写入路径：<code id="lblBaseCfgPath">待检测</code></span>
+                  </div>
                 </div>
 
                 <!-- 性能调节：射线预算与方案 B 动态熔断（纯内存热生效，零改盘） -->
