@@ -486,7 +486,7 @@ inline bool SnapGoalToWalkableInCaptureZone(const NavMeshHeader& hdr,
 
 void L1Director::UpdateOpsAutoBalance(const BrainSharedState& shared, uint64_t now_tick) noexcept {
     // v2.1.1 红队定稿: 行动模式攻守滑块正交解耦（单边手动绝不关闭对侧自动平衡），
-    // 仅驱动非越界感知杠杆（虚拟等级偏移 [-35,+35]、Hook N 兵种比例、战术封烟冷却）。
+    // 仅驱动非作弊杠杆（虚拟等级偏移 [-35,+35]、Hook N 兵种比例、战术封烟冷却）。
     if (!operations_mode_) {
         ops_eff_atk_strength_ = NormalizeOpsStrength(shared.ops_atk_strength);
         ops_eff_def_strength_ = NormalizeOpsStrength(shared.ops_def_strength);
@@ -534,7 +534,7 @@ void L1Director::UpdateOpsAutoBalance(const BrainSharedState& shared, uint64_t n
         auto_def = 92;
     }
 
-    // 实时载具抽血动态补偿（全图泛用、零图名硬编码、零越界感知）：
+    // 实时载具抽血动态补偿（全图泛用、零图名硬编码、零作弊）：
     // 统计存活 Bot 中「载具占用数 (in_vehicle)」与「实际地面步兵数 (!in_vehicle)」：
     // 仅当进攻方因飞艇/飞机/火炮卡车等载具抽血导致地面冲锋步兵净少于守方 >= 4 人时，
     // 按 true_drain = min(def_ground - atk_ground, atk_in_veh - def_in_veh) 实时补强攻方并微降守方；
@@ -638,7 +638,7 @@ void L1Director::OnFrameTick(IBf1Runtime& rt,
             const BotSnapshot& b = bots_[i];
             if (i < cached_bot_count_ && b.valid && b.alive) {
                 const bool is_retreating_def =
-                    operations_mode_ && ops_director_on_ && ops_retreat_active_ &&
+                    (operations_mode_ || native_mode_word_ == 2U) && ops_retreat_active_ &&
                     (b.team == defender_team_) &&
                     (((i < 64) && (((ops_retreating_def_mask_ >> static_cast<uint32_t>(i)) & 1ULL) != 0ULL)) ||
                      IsPointNearPrevOpsSector(b.pos) ||
@@ -2366,7 +2366,7 @@ void L1Director::SolveTeam(int32_t team,
         SquadState& st  = squads_[tslot][sq.state_slot];
 
         if (!sq.keep_lock) {
-            // 征服反压家真·敌后偷点：当已有至少 1 支小队顶在正面时，派队均等级最高小队直插最空虚敌后点（18s 锁定）
+            // 征服反压家真·敌后偷点：当已有至少 1 支小队顶在正面时，派常规小队直插最空虚敌后点（18s 锁定）
             if (s == best_backcap_s && !has_active_backcap_squad) {
                 st.locked_goal  = backcap_goal;
                 st.commit_until = now_tick + std::max<uint64_t>(commit_ticks, 540ULL); // >=18s

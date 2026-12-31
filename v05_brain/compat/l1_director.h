@@ -148,6 +148,9 @@ public:
     int32_t  GetAttackerTeam() const noexcept { return attacker_team_; }
     int32_t  GetDefenderTeam() const noexcept { return defender_team_; }
     bool     IsOpsRetreatActive() const noexcept { return ops_retreat_active_; }
+    bool     IsOpsRetreatingBot(int32_t bot_idx) const noexcept {
+        return (bot_idx >= 0 && bot_idx < MAX_BOTS) && ops_retreating_bot_[bot_idx];
+    }
     uint64_t GetOpsRetreatingDefMask() const noexcept { return ops_retreating_def_mask_; }
     uint32_t GetOpsPrevPolyCount() const noexcept { return ops_prev_poly_count_; }
     uint32_t GetOpsSectorEpoch() const noexcept { return ops_sector_epoch_; }

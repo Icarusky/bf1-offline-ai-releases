@@ -1525,6 +1525,12 @@ bool LiveBf1Runtime::ReadOpsSectorInfo(OpsSectorInfo& out) const noexcept {
     out.curr_poly_count = curr_cnt;
     out.prev_poly_count = prev_cnt;
 
+    uint8_t mgr_retreat_raw = 0U;
+    if (SehReadRawU8(static_cast<uintptr_t>(mgr) + OFF_OPSMGR_RETREAT_ACTIVE, &mgr_retreat_raw) &&
+        mgr_retreat_raw != 0U) {
+        out.retreat_active = true;
+    }
+
     const uintptr_t fn_retreat = base_ + abi.fn_get_retreat_slot;
     if (IsValidUserPtr(fn_retreat)) {
         const int32_t bot_cnt = GetBotCount();

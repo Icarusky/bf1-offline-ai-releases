@@ -610,6 +610,41 @@ void Test14_S53MinimalFlagsAndOverHorizonInfantryCap() {
           "Test14_S53MinimalFlagsAndOverHorizonInfantryCap");
 }
 
+void Test15_V18StationaryWeaponGate() {
+    auto& c = v04_veh::GetV04VehCore();
+    c.Reset();
+
+    // 1) enable == 0: always transparent passthrough even if disable bits are set
+    c.State().enable = 0;
+    c.State().flags  = v04_veh::V04_VEH_FLAGS_DEFAULT |
+                       v04_veh::V04_VEH_FLAG_DISABLE_STATIONARY_AA |
+                       v04_veh::V04_VEH_FLAG_DISABLE_STATIONARY_ALL;
+    const bool off_ok = (V04Veh_ShouldAllowStationaryWeapon(1) == 1 &&
+                         V04Veh_ShouldAllowStationaryWeapon(2) == 1);
+
+    // 2) enable == 1, default flags: both AA (1) and field gun/howitzer (2) allowed
+    c.State().enable = 1;
+    c.State().flags  = v04_veh::V04_VEH_FLAGS_DEFAULT;
+    const bool def_ok = (V04Veh_ShouldAllowStationaryWeapon(1) == 1 &&
+                         V04Veh_ShouldAllowStationaryWeapon(2) == 1);
+
+    // 3) DISABLE_STATIONARY_AA only: blocks AA (1), allows field gun/fortress turret (2) & passes through others
+    c.State().flags = v04_veh::V04_VEH_FLAGS_DEFAULT | v04_veh::V04_VEH_FLAG_DISABLE_STATIONARY_AA;
+    const bool aa_only_ok = (V04Veh_ShouldAllowStationaryWeapon(1) == 0 &&
+                             V04Veh_ShouldAllowStationaryWeapon(2) == 1 &&
+                             V04Veh_ShouldAllowStationaryWeapon(0) == 1 &&
+                             V04Veh_ShouldAllowStationaryWeapon(3) == 1);
+
+    // 4) DISABLE_STATIONARY_ALL: blocks both AA (1) and field gun/howitzer/fortress turret (2)
+    c.State().flags = v04_veh::V04_VEH_FLAGS_DEFAULT | v04_veh::V04_VEH_FLAG_DISABLE_STATIONARY_ALL;
+    const bool all_ok = (V04Veh_ShouldAllowStationaryWeapon(1) == 0 &&
+                         V04Veh_ShouldAllowStationaryWeapon(2) == 0 &&
+                         V04Veh_ShouldAllowStationaryWeapon(3) == 1);
+
+    Check(off_ok && def_ok && aa_only_ok && all_ok,
+          "Test15_V18StationaryWeaponGate");
+}
+
 } // namespace
 
 int main() {
@@ -627,6 +662,7 @@ int main() {
     Test12_ForcedReverseUnstuckAndRearHopelessStuckBail();
     Test13_V17TurretArcClampAndOutOfArcFireBlock();
     Test14_S53MinimalFlagsAndOverHorizonInfantryCap();
+    Test15_V18StationaryWeaponGate();
     std::printf("=== Summary: %d PASSED, %d FAILED ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

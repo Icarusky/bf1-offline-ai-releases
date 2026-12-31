@@ -19,7 +19,9 @@ constexpr uint32_t V04_VEH_FLAG_NERF_ACQUIRE_CD  = (1u << 7);  // V16a + V16c + 
 constexpr uint32_t V04_VEH_FLAG_NERF_SPLASH_RATE = (1u << 8);  // V16a + V16d true EIAFire MG burst gate vs infantry
 constexpr uint32_t V04_VEH_FLAG_NERF_REPAIR_CAP  = (1u << 9);  // Reserved: combat repair cap extension
 constexpr uint32_t V04_VEH_FLAG_TURRET_ARC_GUARD = (1u << 10); // V17 TankHelper_11d620 casemate firing-arc clamp + out-of-arc fire block
-constexpr uint32_t V04_VEH_FLAG_DISABLE_AA_FIRE  = (1u << 11); // S6-2: Mute bot firing on stationary AA guns (0 new hooks via V16b+V16d)
+constexpr uint32_t V04_VEH_FLAG_DISABLE_AA_FIRE  = (1u << 11); // S6-2: Mute bot firing on stationary AA guns (legacy stub)
+constexpr uint32_t V04_VEH_FLAG_DISABLE_STATIONARY_AA  = (1u << 13); // v2.1.3 V18: Block bots boarding stationary AA guns (kind==1)
+constexpr uint32_t V04_VEH_FLAG_DISABLE_STATIONARY_ALL = (1u << 14); // v2.1.3 V18: Block bots boarding all stationary guns (kind==1|2)
 constexpr uint32_t V04_VEH_FLAGS_LEGACY_ALL      = 0x5FFu;     // Legacy full bitmask (bits 0..8 + 10)
 constexpr uint32_t V04_VEH_FLAGS_S53_MINIMAL     =
     V04_VEH_FLAG_NERF_AIM_SPREAD | V04_VEH_FLAG_NERF_ACQUIRE_CD |
@@ -438,10 +440,11 @@ public:
                                  int32_t veh_category, uintptr_t target_ptr,
                                  bool has_target_ptr, uint64_t game_tick);
 
-    // Pure testable V17 hull-relative firing-arc guard (S5-3) + S6-2 stationary AA mute
+    // Pure testable V17 hull-relative firing-arc guard (S5-3) + V18 stationary weapon boarding gate (v2.1.3)
     static TurretArcLimits ClassifyVehicleArcFromName(const char* name_sid);
     static bool IsStationaryAAName(const char* name_sid);
     void SetBotStationaryAA(int32_t bot_idx, bool is_aa);
+    int32_t ShouldAllowStationaryWeapon(int32_t kind) const;
     bool EvaluateHullArcCore(int32_t bot_idx, int32_t seat_idx, const TurretArcLimits& lim,
                              float aim_dx, float aim_dz, float hull_fwd_x, float hull_fwd_z,
                              uint64_t game_tick);
@@ -493,3 +496,4 @@ V04_VEH_API void    V04Veh_ScaleRouteBTurn(int32_t bot_idx, v04_veh::V04RouteBTu
 V04_VEH_API int32_t V04Veh_FilterRouteBFire(int32_t bot_idx, int32_t seat_idx, int32_t slot_idx, int32_t veh_category, uintptr_t slot_state, uint64_t game_tick);
 V04_VEH_API int32_t V04Veh_GetOffgraphCreepCmd(int32_t bot_idx, float* out_throttle, float* out_steer);
 V04_VEH_API void    V04Veh_ClampTurretArc(uintptr_t veh_entity, uintptr_t turret_comp, float* inout_yaw, float* inout_pitch, int32_t bot_idx, uint64_t game_tick);
+V04_VEH_API int32_t V04Veh_ShouldAllowStationaryWeapon(int32_t kind);

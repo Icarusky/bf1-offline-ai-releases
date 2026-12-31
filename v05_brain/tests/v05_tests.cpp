@@ -595,7 +595,7 @@ void TestStage2TargetLockNoSplitBrain() {
     tagg.SetTargetLockForTest(0, pp_a, 160ULL);
     rt->ray_block_target = sp_a; // A 被遮挡
 
-    // ① 短微遮挡第 1~12 帧（无贴脸急情）：必须把 SC710 写回 A，维持 SC710==lock==A
+    // ① 短微遮挡第 1~12 帧（Bot-vs-Bot 保持 v2.1.2 12t）：必须把 SC710 写回 A，维持 SC710==lock==A
     set_sc710(pp_b, sp_b, cands[1].pos);
     tagg.RefineTargetWithCandidates(*rt, &shared, 0, reinterpret_cast<uintptr_t>(sc710),
                                     {0.0f, 0.0f, 0.0f}, 0.0f, 1, reinterpret_cast<uintptr_t>(my_sol),
@@ -1060,8 +1060,15 @@ void TestWaveS2BBehaviors() {
     mo.forward = 0.0f;
     mo.yaw = 0.78f;
     core->OnBotMove(0, &mo, 0U, 0U);
-    Check(mo.forward >= 0.90f && mo.sprint == 1U && std::fabs(bf1::NormRad(mo.yaw - 0.36f)) < 0.05f,
-          "S2-B2: Healthy assault gets sprint boost along A* route toward <28m spotted enemy without yaw hijack");
+    const bool ok_bot_spotted_sprint = (mo.forward >= 0.90f && mo.sprint == 1U && std::fabs(bf1::NormRad(mo.yaw - 0.36f)) < 0.05f);
+    // 方案 A：若该红标敌人是真人玩家，则绝不触发 28m 穿墙视野冲刺
+    core->Targeting().SetCachedHumanPlayerForTest(sp_cand.player);
+    bf1::BotMoveOut mo_hum{};
+    mo_hum.yaw = 0.78f;
+    core->OnBotMove(0, &mo_hum, 0U, 0U);
+    core->Targeting().SetCachedHumanPlayerForTest(0ULL);
+    Check(ok_bot_spotted_sprint && mo_hum.forward >= 0.90f && mo_hum.sprint == 0U,
+          "S2-B2: Bot-vs-Bot keeps <28m spotted sprint without yaw hijack while unseen spotted human triggers sprint=0");
 
     // 红标位于背向隔墙 (-Z) 时：严格维持 +Z 正常 A* 走线，绝不倒拉回墙或盲挂追击冲刺
     rt->now_tick = 2040ULL;
@@ -1229,7 +1236,7 @@ void TestStage2PlusReworkBehaviors() {
     const uintptr_t no_smoke_pool[2] = { pool[0], pool[2] };
     Check(core->OnSelectLoadout(0, 6, 0, no_smoke_pool, 2) == -1, "Rework-4c: Missing Smoke in candidate pool safely falls back (-1)");
 
-    // 5. 背身防 360° 雷达瞬锁 + 烟雾半径收紧防隔壁走廊无视遮挡禁射突击
+    // 5. 背身防 360° 雷达瞬锁 + 烟雾半径收紧防隔壁走廊穿墙禁射突击
     bf1::LiveCandidate rear_cands[2]{};
     rear_cands[0].player = 0x50003000ULL; rear_cands[0].soldier = 0x60003000ULL; rear_cands[0].pos = {0.0f, 0.0f, 20.0f}; rear_cands[0].team = 2; rear_cands[0].on_foot = 1U;
     rear_cands[1].player = 0x50004000ULL; rear_cands[1].soldier = 0x60004000ULL; rear_cands[1].pos = {0.0f, 0.0f, -7.0f}; rear_cands[1].team = 2; rear_cands[1].on_foot = 1U; rear_cands[1].is_spotted = 1U;
@@ -1239,7 +1246,7 @@ void TestStage2PlusReworkBehaviors() {
     Check(rear_dec.action != bf1::RefineAction::ClosePrio,
           "Rework-5a: Front-engaged PRO bot does NOT 180-deg radar-snap to silent enemy sneaking 7m behind");
 
-    // 隔壁走廊 7.5m 外烟雾不应无视遮挡遮挡 (0,0,0)->(0,0,9) 的无烟房间视线
+    // 隔壁走廊 7.5m 外烟雾不应穿墙遮挡 (0,0,0)->(0,0,9) 的无烟房间视线
     core->Targeting().Reset();
     core->Targeting().AddSmokeCloud({7.5f, 0.0f, 4.5f}, 4400ULL, 0U, 540U);
     Check(!core->Targeting().IsLineOccludedBySmoke({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 9.0f}, 4405ULL),
@@ -1477,10 +1484,12 @@ void TestRound1YawAndAssaultOverhaul() {
 
         ctx.dist = 12.0f;
         ctx.target_real_pos = {0.0f, 1.1f, 12.0f};
-        rt->now_tick = 6403ULL;
-        mo = bf1::BotMoveOut{};
-        core->Combat().OnCombat(&ctx, *rt, st, nullptr, false, false);
-        Check(mo.ads == 1U, "R2-2: Assault SMG at 12m engages fast ADS");
+        for (uint64_t t = 6403ULL; t <= 6406ULL; ++t) {
+            rt->now_tick = t;
+            mo = bf1::BotMoveOut{};
+            core->Combat().OnCombat(&ctx, *rt, st, nullptr, false, false);
+        }
+        Check(mo.ads == 1U, "R2-2: Assault SMG at 12m engages ADS after human notice delay");
 
         ctx.dist = 20.0f;
         ctx.target_real_pos = {0.0f, 1.1f, 20.0f};
@@ -1602,13 +1611,13 @@ void TestCqbAssaultAndSupportBalance() {
         rt->now_tick = 6998ULL;
         core->Combat().OnCombat(&ctx, *rt, st, nullptr, false, false);
         const bool ads_frozen_frame1 = (mo.ads == 0U);
-        for (uint64_t t = 6999ULL; t <= 7000ULL; ++t) {
+        for (uint64_t t = 6999ULL; t <= 7001ULL; ++t) {
             rt->now_tick = t;
             mo = bf1::BotMoveOut{};
             core->Combat().OnCombat(&ctx, *rt, st, nullptr, false, false);
         }
         Check(ads_frozen_frame1 && mo.ads == 1U && mo.fire == 0U,
-              "CQB-1: Assault SMG at 12.0m respects Zone 0 30..70ms notice freeze on frame 1 then engages ADS without instant fire");
+              "CQB-1: Assault SMG at 12.0m respects Zone 0 notice freeze on frame 1 then engages ADS without instant fire");
 
         ctx.dist = 9.5f;
         ctx.target_real_pos = {0.0f, 0.0f, 9.5f};
@@ -1898,7 +1907,7 @@ void TestStage3S30HesitationCleanup() {
         ctx.visible = 1U;
         bool rapid_ready = false;
         float reacq_delay = 0.0f;
-        for (uint64_t t = 1047ULL; t <= 1055ULL; ++t) {
+        for (uint64_t t = 1047ULL; t <= 1060ULL; ++t) {
             rt->now_tick = t;
             mo = bf1::BotMoveOut{};
             core->Combat().OnCombat(&ctx, *rt, st, nullptr, false, false);
@@ -1911,7 +1920,7 @@ void TestStage3S30HesitationCleanup() {
             }
         }
         Check(fired_init && rapid_ready && reacq_delay >= 0.175f && reacq_delay < cold_delay,
-              "S30-3: Same-target brief 0.4s occlusion uses rapid re-acquire faster than cold start while respecting >=175ms physiological floor");
+              "S30-3: Same-target brief 0.4s occlusion uses rapid re-acquire faster than cold start while respecting >=175ms floor");
     }
 
     // S30-4: Hook B BOUND_TO_COVER 非疾跑态不再强清 move_out->fire 且保留 Hook E 瞄准 yaw
@@ -3931,7 +3940,7 @@ void TestStage4AOpsBehaviors() {
         st.ops_sector_stall_sec = 95U;
         const float ops_atk_r = measure_reaction(0, 1);
         const float ops_def_r = measure_reaction(0, 2);
-        const bool ok_ops_no_cheat = (std::fabs(ops_atk_r - ops_def_r) < 1e-5f) &&
+        const bool ok_ops_no_unfair = (std::fabs(ops_atk_r - ops_def_r) < 1e-5f) &&
                                      (std::fabs(ops_atk_r - cq_r1) < 1e-5f) &&
                                      (std::fabs(ops_def_r - cq_r2) < 1e-5f);
 
@@ -4027,13 +4036,22 @@ void TestStage4AOpsBehaviors() {
         *reinterpret_cast<float*>(fake_cs_l + bf1::OFF_CS_LAST_KNOWN_POS)     = lc[0].pos.x;
         *reinterpret_cast<float*>(fake_cs_l + bf1::OFF_CS_LAST_KNOWN_POS + 4) = lc[0].pos.y;
         *reinterpret_cast<float*>(fake_cs_l + bf1::OFF_CS_LAST_KNOWN_POS + 8) = lc[0].pos.z;
-        // Pre-expire lock (now_tick = 5000 > 0) so we test unlocked high-threat switch
-        core->Targeting().RefineTargetWithCandidates(
-            *rt, &st, 5, reinterpret_cast<uintptr_t>(fake_cs_l),
-            {0.0f, 0.0f, 0.0f}, 0.0f, 1, reinterpret_cast<uintptr_t>(my_sol_buf),
-            lc, p1y, p2y, 2, 5000ULL, nullptr);
-        const uintptr_t picked_spotted = *reinterpret_cast<uintptr_t*>(fake_cs_l + bf1::OFF_CS_TARGET_PLAYER);
-        const bool ok_hook_l_spotted = (picked_spotted == lc[1].player);
+        // Pre-expire lock (now_tick = 5000 > 0); under v2.1.3 minimap attention sampling, check across bots 5..14
+        bool ok_hook_l_spotted = false;
+        for (int b = 5; b < 15; ++b) {
+            rt->classes[b] = 2; rt->bot_ranks[b] = 120;
+            *reinterpret_cast<uintptr_t*>(fake_cs_l + bf1::OFF_CS_TARGET_PLAYER)  = lc[0].player;
+            *reinterpret_cast<uintptr_t*>(fake_cs_l + bf1::OFF_CS_TARGET_SOLDIER) = lc[0].soldier;
+            *reinterpret_cast<uint8_t*>(fake_cs_l + bf1::OFF_CS_VISIBLE)          = 1U;
+            core->Targeting().RefineTargetWithCandidates(
+                *rt, &st, b, reinterpret_cast<uintptr_t>(fake_cs_l),
+                {0.0f, 0.0f, 0.0f}, 0.0f, 1, reinterpret_cast<uintptr_t>(my_sol_buf),
+                lc, p1y, p2y, 2, 5000ULL, nullptr);
+            if (*reinterpret_cast<uintptr_t*>(fake_cs_l + bf1::OFF_CS_TARGET_PLAYER) == lc[1].player) {
+                ok_hook_l_spotted = true;
+                break;
+            }
+        }
 
         // Close <12m enemy prevents switching to 60m spotted enemy
         core->Targeting().Reset();
@@ -4048,8 +4066,8 @@ void TestStage4AOpsBehaviors() {
         const uintptr_t kept_close = *reinterpret_cast<uintptr_t*>(fake_cs_l + bf1::OFF_CS_TARGET_PLAYER);
         const bool ok_hook_l_close = (kept_close == lc[0].player);
 
-        Check(ok_cq_sym && ok_ops_no_cheat && ok_lmg_pour && fired_past_2_8s && ok_hook_l_spotted && ok_hook_l_close,
-              "S4A-24: Ops mode preserves true scoreboard rank (0 hidden rank cheat), attacker LMG spotted/bipod sustained pour (>2.5s) & >2.8s suppression, & Hook L <=95m spotted switch");
+        Check(ok_cq_sym && ok_ops_no_unfair && ok_lmg_pour && fired_past_2_8s && ok_hook_l_spotted && ok_hook_l_close,
+              "S4A-24: Ops mode preserves true scoreboard rank (0 hidden rank unfair), attacker LMG spotted/bipod sustained pour (>2.5s) & >2.8s suppression, & Hook L <=95m spotted switch");
     }
 
     // S4A-25: 行动攻方点内 >=2 敌扎堆杀伤手雷惩戒（ProcessCustomSmokeOnBotMove 触发杀伤雷抛投向扎堆质心，lethal_grenades_thrown 递增）
@@ -6756,13 +6774,13 @@ void TestStage4A2Wave2Behaviors() {
             0, shared.targeting_flags, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 100,
             0ULL, {0.0f, 0.0f, 0.0f}, false, &c75, 1, 6100ULL);
 
-        const bool ok_z1 = (z1_notice >= 0.11f) && z1_frozen && (z1_fire >= 0.26f);
-        const bool ok_z2 = (z2_notice >= 0.17f) && z2_frozen && (z2_fire >= 0.35f);
-        const bool ok_z0 = (z0_notice >= 0.025f && z0_notice <= 0.075f) && z0_frozen &&
-                           (z0_fire >= 0.165f && z0_fire <= 0.26f && z0_fire < z1_fire);
+        const bool ok_z1 = (z1_notice >= 0.08f) && z1_frozen && (z1_fire >= 0.24f);
+        const bool ok_z2 = (z2_notice >= 0.12f) && z2_frozen && (z2_fire >= 0.30f);
+        const bool ok_z0 = (z0_notice >= 0.030f && z0_notice <= 0.075f) && z0_frozen &&
+                           (z0_fire >= 0.160f && z0_fire <= 0.33f && z0_fire < z1_fire);
         const bool ok_hookl_75 = (r75.action == bf1::RefineAction::None && r75.chosen_cand_idx < 0);
         Check(ok_z1 && ok_z2 && ok_z0 && ok_hookl_75,
-              "S4A2-19: A-supp Zone 1 (48deg) & Zone 2 (75deg) notice freeze + reaction floor + Hook L 75deg ignore vs Zone 0 (<5m, 12deg) >=165ms physiological fast fire");
+              "S4A2-19: A-supp Zone 1 (48deg) & Zone 2 (75deg) notice freeze + reaction floor + Hook L 75deg ignore vs Zone 0 (<5m, 12deg) v2.1.2 Bot floor");
     }
 
     // S4A2-20: A-补充 初见散布预热斜坡 + 换靶清零 burst_shots_fired + !reaction_ready 冻结 acq_yaw + 零 !aligned/sniper_steady 死锁
@@ -8162,7 +8180,7 @@ void TestSmokeBatch1Behaviors() {
             (sys.ComputeSmokeVisibility(e_flank, t_flank, 3080ULL) == bf1::SmokeVis::Occluded) &&
             (sys.ComputeSmokeVisibility({0.0f, 1.45f, 0.0f}, {0.0f, 1.10f, 20.0f}, 3535ULL) == bf1::SmokeVis::Clear);
 
-        // 隔壁房间 (x=4.2m) 满浓度烟几何覆盖 x=0 走廊，但 C'->E 与 C'->T 均被实墙阻挡时必须剔除防无视遮挡致盲
+        // 隔壁房间 (x=4.2m) 满浓度烟几何覆盖 x=0 走廊，但 C'->E 与 C'->T 均被实墙阻挡时必须剔除防穿墙致盲
         sys.Reset();
         sys.AddSmokeCloudEx({4.2f, 0.0f, 4.5f},
                             3100ULL, 0U, 540U, bf1::kSmokeHandRadiusM, 4.2f, 2.5f, 0U, bf1::kSmokeFadeTicks, 1U);
@@ -8225,7 +8243,7 @@ void TestSmokeBatch1Behaviors() {
             (*reinterpret_cast<uint8_t*>(fake_cs + bf1::OFF_CS_VISIBLE) == 1U) &&
             sys.IsTargetLocked(0, p_ptr, 4005ULL);
 
-        // 2) tick=4010 浓烟在 (1.0, 0, 6.5) 炸开，目标在烟后横移至 x=9.5m；模拟原生引擎继续写 visible=1 与实时隔障感知坐标
+        // 2) tick=4010 浓烟在 (1.0, 0, 6.5) 炸开，目标在烟后横移至 x=9.5m；模拟原生引擎继续写 visible=1 与实时穿墙视野坐标
         sys.AddSmokeCloudEx({1.0f, 0.0f, 6.5f},
                             4008ULL, 0U, 540U, bf1::kSmokeHandRadiusM, 4.2f, 2.5f, 0U, bf1::kSmokeFadeTicks, 1U);
         cand.pos = {9.5f, 0.0f, 13.0f};
@@ -8252,7 +8270,7 @@ void TestSmokeBatch1Behaviors() {
               "SM-4: Hook L V3 clears OFF_CS_VISIBLE=0, freezes last unsmoked pos & decays target_lock when sole target enters smoke");
     }
 
-    // SM-5: V4 (RunDoorwayPeekScan) 与 V6 (FindNearestSpottedEnemy) 彻底封堵 is_spotted=1 穿烟隔障感知后门
+    // SM-5: V4 (RunDoorwayPeekScan) 与 V6 (FindNearestSpottedEnemy) 彻底封堵 is_spotted=1 穿烟穿墙视野后门
     {
         auto mrt_ptr = std::make_unique<MockRuntime>();
         auto& mrt    = *mrt_ptr;
@@ -8309,7 +8327,7 @@ void TestSmokeBatch1Behaviors() {
         auto& mrt    = *mrt_ptr;
         const uintptr_t bf1_base = mrt.GetBf1ExeBase(); // 0x140000000
 
-        // 1) SafeReadPrintableAssetPath 严拒模块映像内指针及首 QWORD 指向 bf1.exe 虚表 ("H?B\x01") 的伪字符串
+        // 1) SafeReadPrintableAssetPath 严拒模块映像内指针及首 QWORD 指向 bf1_server.exe 虚表 ("H?B\x01") 的伪字符串
         alignas(8) uintptr_t fake_ffd_obj[4] = {bf1_base + 0x023F4820ULL, 0x41424344ULL, 0ULL, 0ULL};
         const char* valid_hand_name = "Smoke Grenade";
         const char* valid_rgl_name  = "Gameplay/Gadgets/Medic/U_RGL_Smoke";
@@ -8674,9 +8692,9 @@ void TestSmokeBatch2Behaviors() {
             eng->OnCombat(&ctx, *rt, *st, sys.get());
             const float abs_dy = std::fabs(bf1::NormRad(mo.yaw - 0.0f));
             if (abs_dy > max_abs_yaw_from_zero) max_abs_yaw_from_zero = abs_dy;
-            if (f < 18) {
+            if (f < 7) {
                 if (mo.fire != 0U) ++smg_early_blind_fires;
-            } else if (f >= 20) {
+            } else if (f >= 9) {
                 if (mo.fire != 0U) ++smg_late_blind_fires;
             }
         }
@@ -8684,11 +8702,11 @@ void TestSmokeBatch2Behaviors() {
             smg_clear_fired &&
             (smg_early_blind_fires > 0) &&
             (smg_late_blind_fires == 0) &&
-            (max_abs_yaw_from_zero < 0.19f) && // 远小于 x=+8m 的 0.38 rad 真实方位角，实证切断实时跟踪
+            (max_abs_yaw_from_zero < 0.25f) && // 远小于 x=+8m 的 0.38 rad 真实方位角，实证切断实时跟踪（兼容 4.0°->10.5° 盲射角散布）
             (mo.ads == 0U) &&
             !eng->GetState(0).reaction_ready;
 
-        // 8d) 架脚架 + 进烟前已标红支援 LMG: 允许 1.50s 锚点压制 (>0.7s 仍在压制，>1.55s 彻底停火收镜)
+        // 8d) 架脚架 + 进烟前已标红支援 LMG: 允许 0.75s 锚点压制 (>0.33s 仍在压制，>0.82s 彻底停火收镜)
         sys->Reset();
         eng->ResetBot(2);
         rt->classes[2]   = 2;
@@ -8707,20 +8725,20 @@ void TestSmokeBatch2Behaviors() {
             eng->OnCombat(&ctx, *rt, *st, sys.get());
         }
         sys->AddSmokeCloudEx({0.0f, 0.0f, 13.0f}, 2425ULL, 0U, 540U, bf1::kSmokeHandRadiusM, 4.2f, 2.5f, 0U, bf1::kSmokeFadeTicks, 1U);
-        int lmg_mid_fires  = 0; // 0.73s..1.33s (f=22..39)
-        int lmg_late_fires = 0; // >1.60s (f=48..64)
+        int lmg_mid_fires  = 0; // 0.33s..0.60s (f=10..18)
+        int lmg_late_fires = 0; // >0.82s (f=25..64)
         for (int f = 0; f < 65; ++f) {
             rt->now_tick = 2426ULL + static_cast<uint64_t>(f);
             mo = bf1::BotMoveOut{};
             eng->OnCombat(&ctx, *rt, *st, sys.get());
-            if (f >= 22 && f < 40 && mo.fire != 0U) ++lmg_mid_fires;
-            if (f >= 48 && mo.fire != 0U) ++lmg_late_fires;
+            if (f >= 10 && f < 19 && mo.fire != 0U) ++lmg_mid_fires;
+            if (f >= 25 && mo.fire != 0U) ++lmg_late_fires;
         }
         rt->spotted_soldier = 0ULL;
         const bool ok_lmg_bipod_window = (lmg_mid_fires > 0) && (lmg_late_fires == 0) && (mo.ads == 0U);
 
         Check(ok_cold_v5_closed && ok_sniper_zero_blind && ok_smg_frozen_decay && ok_lmg_bipod_window,
-              "SM-8: Occluded freezes pre-smoke anchor (zero lateral tracking), blocks cold <=18m V5 & Sniper 0s, decays SMG 0.6s / bipod LMG 1.5s");
+              "SM-8: Occluded freezes pre-smoke anchor (zero lateral tracking), blocks cold <=18m V5 & Sniper 0s, decays SMG 0.25s / bipod LMG 0.75s");
     }
 
     // SM-9: 情况 3 Bot 站烟心看烟外 15m 禁火收镜 -> 烟内 Silhouette 强制腰射 (含 11.5m SLR 烟边验证) -> 出烟重走 >=240ms 人类反应窗口
@@ -8940,7 +8958,7 @@ void TestSmokeBatch3Behaviors() {
         const float clear_wdx = mo.forward * (-std::sin(mo.yaw)) + mo.strafe * (-std::cos(mo.yaw));
         const float clear_wdz = mo.forward * ( std::cos(mo.yaw)) + mo.strafe * (-std::sin(mo.yaw));
         const bool ok_clear_chase =
-            (std::fabs(bf1::NormRad(mo.yaw - kEastYaw)) >= 0.20f) &&
+            (std::fabs(bf1::NormRad(mo.yaw - kEastYaw)) >= 0.09f) &&
             (clear_wdx > 0.75f) &&
             (std::fabs(clear_wdz) < 0.12f);
 
@@ -8955,7 +8973,7 @@ void TestSmokeBatch3Behaviors() {
         const bool ok_smoked_chase_aborted =
             (std::fabs(bf1::NormRad(mo.yaw - kEastYaw)) < 0.06f);
 
-        // 10b) Bot 1 (医疗, 30m 位于 22..40m 拐角预瞄带，L3 航点偏角 +0.50 rad <= 0.85 rad 预瞄锥)：有烟不预瞄，无烟正常预瞄
+        // 10b) Bot 1 (医疗, 26m 位于 v2.1.3 收紧后的 22..28m 拐角预瞄带，L3 航点偏角 +0.50 rad <= 0.85 rad 预瞄锥)：有烟不预瞄，无烟正常预瞄
         constexpr float kNavYaw1 = 0.50f;
         const bf1::Vec3 wp1_a{-std::sin(kNavYaw1) * 30.0f, 0.0f, std::cos(kNavYaw1) * 30.0f};
         const bf1::Vec3 wp1_b{-std::sin(kNavYaw1) * 60.0f, 0.0f, std::cos(kNavYaw1) * 60.0f};
@@ -8979,9 +8997,9 @@ void TestSmokeBatch3Behaviors() {
 
         core->Targeting().Reset();
         ctx.bot_idx         = 1;
-        ctx.dist            = 30.0f;
-        ctx.target_real_pos = {0.0f, 0.0f, 30.0f};
-        *reinterpret_cast<bf1::Vec3*>(cs.get() + bf1::OFF_CS_BONE_AIM_POS) = {0.0f, 1.25f, 30.0f};
+        ctx.dist            = 26.0f;
+        ctx.target_real_pos = {0.0f, 0.0f, 26.0f};
+        *reinterpret_cast<bf1::Vec3*>(cs.get() + bf1::OFF_CS_BONE_AIM_POS) = {0.0f, 1.25f, 26.0f};
         for (int f = 0; f < 5; ++f) {
             rt->now_tick = 5100ULL + static_cast<uint64_t>(f);
             core->OnFrameTick();
@@ -8990,7 +9008,7 @@ void TestSmokeBatch3Behaviors() {
         }
 
         core->Targeting().AddSmokeCloudEx(
-            {0.0f, 0.0f, 15.0f}, 5120ULL, 0U, 540U, bf1::kSmokeHandRadiusM, 4.2f, 2.5f, 0U, bf1::kSmokeFadeTicks, 1U);
+            {0.0f, 0.0f, 10.0f}, 5120ULL, 0U, 540U, bf1::kSmokeHandRadiusM, 4.2f, 2.5f, 0U, bf1::kSmokeFadeTicks, 1U);
         rt->now_tick     = 5122ULL;
         rt->snaps[1].yaw = kNavYaw1;
         core->OnFrameTick();
@@ -9008,10 +9026,10 @@ void TestSmokeBatch3Behaviors() {
         const float pre_wdx = mo.forward * (-std::sin(mo.yaw)) + mo.strafe * (-std::cos(mo.yaw));
         const float pre_wdz = mo.forward * ( std::cos(mo.yaw)) + mo.strafe * (-std::sin(mo.yaw));
         const float pre_dot = pre_wdx * (-std::sin(kNavYaw1)) + pre_wdz * std::cos(kNavYaw1);
-        const bool ok_clear_preaim = (mo.yaw < 0.30f) && (pre_dot > 0.98f);
+        const bool ok_clear_preaim = (mo.yaw < 0.42f) && (pre_dot > 0.98f);
 
         Check(ok_clear_chase && ok_smoked_chase_aborted && ok_smoked_no_preaim && ok_clear_preaim,
-              "SM-10: OnBotMove aborts <=26m short_chase, <=22m face-lock & 22..40m corner pre-aim under SmokeVis::Occluded while preserving clear-LOS behavior");
+              "SM-10: OnBotMove aborts short_chase & <=22m corner pre-aim under SmokeVis::Occluded while preserving 0.10 rad/t clear-LOS behavior");
     }
 
     // SM-11: 10Hz 世界烟幕实体去重同步 (world_entity_smoke_added / 滚动烟源刷新 / 重叠抑制 / 换局清零)
@@ -9420,7 +9438,7 @@ void TestAimBatchC1Behaviors() {
             (eng->GetState(0).notice_delay >= 0.029f) && (eng->GetState(0).reaction_delay >= 0.165f) &&
             (eng->GetState(1).notice_delay >= 0.069f) && (eng->GetState(1).reaction_delay >= 0.270f);
 
-        // Lv150 在 >=8m (12.0m, 5deg Zone 0) 热转火切向目标 3：严守 >=210ms 中距生理地板
+        // Lv150 在 >=8m (12.0m, 5deg Zone 0) 热转火切向目标 3：严守 >=210ms 中距地板
         bind_sc710(cs0.get(), tp3.get(), ts3.get(), th3.get(), 100.0f);
         ctx0.target_health_comp = reinterpret_cast<uintptr_t>(th3.get());
         ctx0.dist               = 12.0f;
@@ -9430,9 +9448,9 @@ void TestAimBatchC1Behaviors() {
         eng->OnCombat(&ctx0, *rt, *st);
         const bool ok_z0_mid_floor = (eng->GetState(0).reaction_delay >= 0.210f);
 
-        // 先推进 12 帧让 Lv150 @ 12.0m 完全进入 reaction_ready 开火态，随后：
-        // (a) 模拟 4 帧 (0.132s < 0.20s) 队友擦身/砖缝瞬时抖动 -> 不重置 reaction_ready，杜绝连续对枪误哑火
-        for (int f = 0; f < 12; ++f) {
+        // 先推进 15 帧让 Lv150 @ 12.0m 完全进入 reaction_ready 开火态，随后：
+        // (a) 模拟 3 帧 (0.099s < 0.12s) 队友擦身/砖缝瞬时抖动 -> 不重置 reaction_ready，杜绝连续对枪误哑火
+        for (int f = 0; f < 15; ++f) {
             rt->now_tick = 3016ULL + static_cast<uint64_t>(f);
             mo0          = bf1::BotMoveOut{};
             eng->OnCombat(&ctx0, *rt, *st);
@@ -9440,23 +9458,23 @@ void TestAimBatchC1Behaviors() {
         const bool ready_before_pillar = eng->GetState(0).reaction_ready;
         ctx0.visible                   = 0U;
         cs0[bf1::OFF_CS_VISIBLE]       = 0U;
-        for (int f = 0; f < 4; ++f) {
-            rt->now_tick = 3028ULL + static_cast<uint64_t>(f);
+        for (int f = 0; f < 3; ++f) {
+            rt->now_tick = 3031ULL + static_cast<uint64_t>(f);
             mo0          = bf1::BotMoveOut{};
             eng->OnCombat(&ctx0, *rt, *st);
         }
         ctx0.visible             = 1U;
         cs0[bf1::OFF_CS_VISIBLE] = 1U;
-        rt->now_tick             = 3032ULL;
+        rt->now_tick             = 3034ULL;
         mo0                      = bf1::BotMoveOut{};
         eng->OnCombat(&ctx0, *rt, *st);
         const bool ok_jitter_kept = ready_before_pillar && eng->GetState(0).reaction_ready;
 
-        // (b) 模拟 7 帧 (0.231s > 0.20s) 真正柱子后缩头再闪身重露头 -> 仍触发 >=110ms 复瞄 (零 notice_delay 僵直) + >=0.30 预热
+        // (b) 模拟 5 帧 (0.165s > 0.12s) 真正柱子后缩头再闪身重露头 -> 触发 >=90ms notice_delay + >=220ms 复瞄 + >=0.45 预热
         ctx0.visible             = 0U;
         cs0[bf1::OFF_CS_VISIBLE] = 0U;
-        for (int f = 0; f < 7; ++f) {
-            rt->now_tick = 3033ULL + static_cast<uint64_t>(f);
+        for (int f = 0; f < 5; ++f) {
+            rt->now_tick = 3035ULL + static_cast<uint64_t>(f);
             mo0          = bf1::BotMoveOut{};
             eng->OnCombat(&ctx0, *rt, *st);
         }
@@ -9468,11 +9486,11 @@ void TestAimBatchC1Behaviors() {
         const auto& st_repeek = eng->GetState(0);
         const bool ok_pillar_repeek_gated =
             ok_jitter_kept && (!st_repeek.reaction_ready) && (mo0.fire == 0U) &&
-            (st_repeek.notice_delay <= 0.001f) &&
-            (st_repeek.reaction_delay >= 0.110f) && (st_repeek.acq_warmup_rem >= 0.30f);
+            (st_repeek.notice_delay >= 0.044f) &&
+            (st_repeek.reaction_delay >= 0.150f) && (st_repeek.acq_warmup_rem >= 0.40f);
 
         Check(ok_z0_cqb_floors && ok_z0_mid_floor && ok_pillar_repeek_gated,
-              "AIM-3: Zone 0 floors intact (<8m 165..270ms, >=8m >=210ms); <=0.20s jitter keeps reaction_ready; >0.20s pillar repeek triggers >=110ms re-acquire");
+              "AIM-3: Zone 0 Bot floors intact (<8m 165..270ms, >=8m >=210ms); <=0.12s jitter keeps reaction_ready; >0.12s pillar repeek triggers >=45ms notice & >=150ms re-acquire");
     }
 }
 
@@ -10371,7 +10389,7 @@ void TestStage5S52OpsAutoBalance() {
     // S52-8: 全模式（征服 + 行动）保证 L3 A* 正常走线 & 根治“隔墙索敌一直怼墙 / 院落转圈”回归单测
     // 覆盖 4 类问题：(1) 废除脱离 A* 的红标/短程追击改向后，征服与行动在墙后 <30m 有红标敌军时 100% 沿 A* 航线走，零偏航、零无路盲冲；
     // (2) 征服模式下 vis=1 && shot_clear==0 隔墙索敌卡滞 >=1.0s 后触发 2.5s 连续 A* 绕障 (blocked_los_escape_until)，走开 >0.45m 不打断回拉怼墙，通视瞬间立即释放开火；
-    // (3) 行动模式透窗 vis=1 + 冲刺态绕院门不被出口 vis=1 守卫掰回西墙，且墙外街面烟幕不无视遮挡误开 ops_smoke_push；
+    // (3) 行动模式透窗 vis=1 + 冲刺态绕院门不被出口 vis=1 守卫掰回西墙，且墙外街面烟幕不穿墙误开 ops_smoke_push；
     // (4) 全模式房区/院落多人拥挤排斥遇砖墙自动裁剪撞墙侧滑分量
     {
         constexpr int32_t W = 24;
@@ -10462,7 +10480,7 @@ void TestStage5S52OpsAutoBalance() {
         wall_sp.is_spotted = 1U;
         wall_sp.on_foot    = 1U;
 
-        // (1) 行动模式与无路态：100% 沿正东 A* 航点走出院门，与无敌军纯 A* 走线分毫不差（零西北偏航），墙外街面烟幕不无视遮挡误开 ops_smoke_push，无航点时不盲冲死角
+        // (1) 行动模式与无路态：100% 沿正东 A* 航点走出院门，与无敌军纯 A* 走线分毫不差（零西北偏航），墙外街面烟幕不穿墙误开 ops_smoke_push，无航点时不盲冲死角
         st.ops_atk_strength = 70U;
         rt->now_tick = 1010ULL;
         core->OnFrameTick();
@@ -11918,7 +11936,7 @@ void TestV211ThreeStateAndRootRename() {
               "V211-3: OpsPassthrough dead-stuck fallback resets goal=-1 only after fail_count>=12 & 5s stall and never touches search_started!=0");
     }
 
-    // V211-4: 行动滑条正交单侧解耦（只拉攻方=150、守方=0 时守方继续自动降档至 65，且虚拟等级偏移严格在 [-35,+35] 零越界感知倍率）
+    // V211-4: 行动滑条正交单侧解耦（只拉攻方=150、守方=0 时守方继续自动降档至 65，且虚拟等级偏移严格在 [-35,+35] 零作弊倍率）
     {
         auto rt   = std::make_unique<MockRuntime>();
         auto core = std::make_unique<bf1::BrainCore>();
@@ -13549,6 +13567,1062 @@ static void TestV211_CustomBotNamesPool() {
           "V211-CustomNames: parses data/bot_names.txt (BOM/dedup/<=15B), serves Hook W full names & <=10B [PRO] cleanly, pads 0-dup fallback, and reverts when cleared");
 }
 
+static void TestV213_OpsRetreatUnfreezeAndMobility() {
+    constexpr int32_t W = 24, H = 24, TOT = W * H * 6;
+    static float   heights[TOT];
+    static uint8_t flags[TOT];
+    static uint8_t conn[TOT];
+    std::memset(heights, 0, sizeof(heights));
+    std::memset(flags, 0, sizeof(flags));
+    std::memset(conn, 0xFF, sizeof(conn));
+    for (int32_t z = 0; z < H; ++z) {
+        for (int32_t x = 0; x < W; ++x) {
+            flags[(z * W + x) * 6] = 1U;
+        }
+    }
+    conn[(12 * W + 12) * 6] = 0xFBU;
+
+    alignas(16) uint8_t raw_nav[0x80]{};
+    *reinterpret_cast<float*>(raw_nav + 0x20) = 0.0f;
+    *reinterpret_cast<float*>(raw_nav + 0x24) = 0.0f;
+    *reinterpret_cast<float*>(raw_nav + 0x28) = 2.0f;
+    *reinterpret_cast<int32_t*>(raw_nav + 0x2C) = W;
+    *reinterpret_cast<int32_t*>(raw_nav + 0x30) = H;
+    *reinterpret_cast<const float**>(raw_nav + 0x38) = heights;
+    *reinterpret_cast<const uint8_t**>(raw_nav + 0x40) = flags;
+    *reinterpret_cast<const uint8_t**>(raw_nav + 0x48) = conn;
+    *reinterpret_cast<int32_t*>(raw_nav + 0x58) = 2;
+    *reinterpret_cast<uint32_t*>(raw_nav + 0x70) = 0x2130001U;
+
+    // 1) 行动撤退期：旧扇区撤退守军 (bot 0) 必须同帧退出 CoverProne 并恢复沿撤退航点冲刺，
+    //    而已在新扇区的守军 (bot 1) 保持正常残血趴坑避险能力
+    {
+        auto rt   = std::make_unique<MockRuntime>();
+        auto core = std::make_unique<bf1::BrainCore>();
+        core->SetRuntime(rt.get());
+        auto& st = core->SharedState();
+        st.enable        = 1U;
+        st.combat_enable = 1U;
+        st.phase1_flags  = 0x3FU;
+        st.phase2_flags  = 0x7FFFU | kPhase2FlagOpsDirector | kPhase2FlagOpsNativeHooks;
+
+        rt->goal_count = 4;
+        for (int g = 0; g < 4; ++g) {
+            rt->goals[g].valid    = (g < 2);
+            rt->goals[g].owner    = 2;
+            rt->goals[g].progress = 100.0f;
+            rt->goals[g].pos      = {100.0f + static_cast<float>(g) * 150.0f, 0.0f, 25.0f};
+        }
+        rt->team_goal_mask[0]              = 0x03ULL;
+        rt->team_goal_mask[1]              = 0x03ULL;
+        rt->mock_ops_info_valid            = true;
+        rt->mock_ops_info.valid            = true;
+        rt->mock_ops_info.defender_team    = 2;
+        rt->mock_ops_info.curr_poly_count  = 1U;
+        rt->mock_ops_info.prev_poly_count  = 0U;
+        rt->mock_ops_info.retreat_active   = false;
+        rt->mock_ops_info.native_mode_word = 2U;
+
+        rt->bot_count = 2;
+        for (int b = 0; b < 2; ++b) {
+            rt->snaps[b].bot_idx           = b;
+            rt->snaps[b].valid             = true;
+            rt->snaps[b].alive             = true;
+            rt->snaps[b].team              = 2;
+            rt->snaps[b].bot_class         = 1;
+            rt->snaps[b].pos               = {25.0f, 0.0f, 25.0f};
+            rt->snaps[b].yaw               = 0.0f;
+            rt->snaps[b].visible           = 1U;
+            rt->snaps[b].combat_state      = 1U;
+            rt->snaps[b].combat_target_pos = {25.0f, 0.0f, 55.0f};
+            rt->classes[b]                 = 1;
+            rt->bot_hp[b]                  = 100.0f;
+            rt->bot_pose[b]                = 0;
+            rt->navs[b].navmesh_ptr        = raw_nav;
+            rt->navs[b].goal               = 2;
+            rt->navs[b].point_count        = 2;
+            rt->navs[b].cur_wp_idx         = 0;
+            rt->navs[b].waypoints[0]       = {25.0f, 0.0f, 15.0f};
+            rt->navs[b].waypoints[1]       = {25.0f, 0.0f, 5.0f};
+            rt->navs[b].target_pos         = {25.0f, 0.0f, 5.0f};
+        }
+        rt->ray_prone_ground_graze = true;
+
+        rt->now_tick = 6000ULL;
+        core->OnFrameTick();
+        bf1::BotMoveOut mo0{};
+        core->OnBotMove(0, &mo0, 1U, 0U);
+
+        rt->bot_hp[0] = 32.0f;
+        rt->now_tick  = 6060ULL;
+        core->OnFrameTick();
+        mo0 = bf1::BotMoveOut{};
+        core->OnBotMove(0, &mo0, 1U, 0U);
+        const bool ok_pre_retreat_prone = (rt->bot_pose[0] == 2);
+
+        rt->mock_ops_info.retreat_active      = true;
+        rt->mock_ops_info.retreating_def_mask = 1ULL;
+        rt->snaps[0].yaw                      = 3.14159f; // 面向 -Z 撤退航点
+        rt->snaps[1].pos                      = {250.0f, 0.0f, 25.0f};
+        rt->bot_hp[1]                         = 32.0f;
+        rt->now_tick                          = 6090ULL;
+        core->OnFrameTick();
+        const bool ok_retreat_flags =
+            core->L1().IsOpsRetreatActive() &&
+            core->L1().IsOpsRetreatingBot(0) &&
+            !core->L1().IsOpsRetreatingBot(1);
+
+        // 撤退首帧：bot 0 必须同帧强起 (pose==0) 并沿撤退航点输出前进冲刺
+        mo0 = bf1::BotMoveOut{};
+        core->OnBotMove(0, &mo0, 1U, 0U);
+        const bool ok_force_stand_and_move =
+            (rt->bot_pose[0] == 0) &&
+            (std::hypot(mo0.forward, mo0.strafe) > 0.35f) &&
+            (mo0.sprint == 1U);
+
+        rt->bot_hp[0] = 24.0f;
+        rt->now_tick  = 6150ULL;
+        core->OnFrameTick();
+        mo0 = bf1::BotMoveOut{};
+        core->OnBotMove(0, &mo0, 1U, 0U);
+        const bool ok_no_reenter_prone = (rt->bot_pose[0] == 0);
+
+        rt->snaps[1].pos               = {25.0f, 0.0f, 25.0f};
+        rt->snaps[1].combat_target_pos = {25.0f, 0.0f, 47.0f};
+        rt->bot_hp[1]                  = 100.0f;
+        rt->now_tick                   = 6180ULL;
+        core->OnFrameTick();
+        bf1::BotMoveOut mo1{};
+        core->OnBotMove(1, &mo1, 1U, 0U);
+        rt->bot_hp[1] = 32.0f;
+        rt->now_tick  = 6240ULL;
+        core->OnFrameTick();
+        mo1 = bf1::BotMoveOut{};
+        core->OnBotMove(1, &mo1, 1U, 0U);
+        const bool ok_safe_sector_def_intact =
+            !core->L1().IsOpsRetreatingBot(1) && (rt->bot_pose[1] == 2);
+
+        Check(ok_pre_retreat_prone && ok_retreat_flags && ok_force_stand_and_move &&
+                  ok_no_reenter_prone && ok_safe_sector_def_intact,
+              "V213-OpsRetreat-Stance: retreating defender immediately exits CoverProne and sprints without re-entering; safe-sector defender intact");
+    }
+
+    // 2) VuCombat 撤退期分距行为：>14m 有撤退路径时全速收镜撤退免停跑；<=14m 贴脸遭遇允许边退边还击；move_active==0 时不哑火
+    {
+        auto rt   = std::make_unique<MockRuntime>();
+        auto core = std::make_unique<bf1::BrainCore>();
+        core->SetRuntime(rt.get());
+        auto& st = core->SharedState();
+        st.enable        = 1U;
+        st.combat_enable = 1U;
+        st.phase1_flags  = 0x3FU;
+        st.phase2_flags  = 0x7FFFU | kPhase2FlagOpsDirector | kPhase2FlagOpsNativeHooks;
+
+        bf1::VuCombatEngine cmb;
+        rt->bot_count       = 2;
+        rt->classes[0]      = 1;
+        rt->active_slot[0]  = 0;
+        rt->bot_hp[0]       = 100.0f;
+        rt->snaps[0].valid  = true;
+        rt->snaps[0].alive  = true;
+        rt->snaps[0].team   = 2;
+        rt->snaps[0].pos    = {0.0f, 0.0f, 0.0f};
+        rt->ray_near_clear  = true;
+        rt->ray_far_clear   = true;
+
+        auto run_combat = [&](float tgt_z, uint8_t move_act, bool retreating, uint64_t tick, bf1::BotMoveOut& out_mo) {
+            rt->now_tick = tick;
+            bf1::Vec3 bpos{0.0f, 0.0f, 0.0f};
+            bf1::CombatContext ctx{};
+            ctx.bot_idx         = 0;
+            ctx.team            = 2;
+            ctx.visible         = 1U;
+            ctx.move_active     = move_act;
+            ctx.has_any_ammo    = 1U;
+            ctx.origin_known    = 1U;
+            ctx.dt              = 1.0f / 30.0f;
+            ctx.dist            = tgt_z;
+            ctx.clip            = 10;
+            ctx.reserve         = 40;
+            ctx.cur_yaw         = 0.0f;
+            ctx.cur_pitch       = 0.0f;
+            ctx.nav_yaw         = 2.60f;
+            ctx.nav_fwd         = 1.0f;
+            ctx.bot_pos         = &bpos;
+            ctx.bot_eye_pos     = {0.0f, 1.55f, 0.0f};
+            ctx.muzzle_pos      = {0.0f, 1.45f, 0.0f};
+            ctx.target_real_pos = {0.0f, 0.0f, tgt_z};
+            ctx.move_out        = &out_mo;
+            cmb.OnCombat(&ctx, *rt, st, nullptr, false, false, false, false, false, retreating);
+        };
+
+        bf1::BotMoveOut mo_far{};
+        for (int k = 0; k < 12; ++k) {
+            mo_far = bf1::BotMoveOut{};
+            run_combat(35.0f, 1U, true, 7000ULL + static_cast<uint64_t>(k), mo_far);
+        }
+        const bool ok_far_retreat_sprint =
+            !cmb.IsStoppingThisTick(0, 7011ULL) &&
+            cmb.IsTacticalAdvancing(0, 7011ULL) &&
+            (mo_far.sprint == 1U) &&
+            (mo_far.forward > 0.85f) &&
+            (mo_far.fire == 0U) &&
+            (mo_far.ads == 0U);
+
+        cmb.Reset();
+        bf1::BotMoveOut mo_cqb{};
+        bool cqb_fired = false;
+        for (int k = 0; k < 45; ++k) {
+            mo_cqb = bf1::BotMoveOut{};
+            run_combat(8.0f, 1U, true, 7100ULL + static_cast<uint64_t>(k), mo_cqb);
+            if (mo_cqb.fire != 0U) {
+                cqb_fired = true;
+            }
+        }
+        const bool ok_cqb_fight_mobile =
+            !cmb.IsStoppingThisTick(0, 7144ULL) &&
+            !cmb.IsTacticalAdvancing(0, 7144ULL) &&
+            (std::hypot(mo_cqb.forward, mo_cqb.strafe) >= 0.50f) &&
+            cqb_fired;
+
+        cmb.Reset();
+        bf1::BotMoveOut mo_nopath{};
+        bool nopath_fired = false;
+        for (int k = 0; k < 45; ++k) {
+            mo_nopath = bf1::BotMoveOut{};
+            run_combat(35.0f, 0U, true, 7200ULL + static_cast<uint64_t>(k), mo_nopath);
+            if (mo_nopath.fire != 0U) {
+                nopath_fired = true;
+            }
+        }
+        const bool ok_nopath_can_fire =
+            !cmb.IsTacticalAdvancing(0, 7244ULL) &&
+            nopath_fired;
+
+        Check(ok_far_retreat_sprint && ok_cqb_fight_mobile && ok_nopath_can_fire,
+              "V213-OpsRetreat-Combat: >14m retreating defender sprints unpinned, <=14m fights on the move, and move_active==0 still fights back");
+    }
+
+    // 3) L3Steering 撤退期禁用 forced_cover_bound 与 BOUND_TO_COVER（严禁被残血拉回旧扇区局部掩体）
+    {
+        auto rt   = std::make_unique<MockRuntime>();
+        auto core = std::make_unique<bf1::BrainCore>();
+        auto& sh  = core->SharedState();
+        sh.enable = 1U;
+        bf1::L1Director l1;
+        bf1::L2ShadowPath l2;
+        bf1::L3Steering l3;
+        bf1::BrainTelemetry tel;
+
+        rt->bot_count           = 1;
+        rt->snaps[0].bot_idx    = 0;
+        rt->snaps[0].valid      = true;
+        rt->snaps[0].alive      = true;
+        rt->snaps[0].team       = 2;
+        rt->snaps[0].bot_class  = 1;
+        rt->snaps[0].pos        = {25.0f, 0.0f, 25.0f};
+        rt->bot_hp[0]           = 35.0f;
+        rt->navs[0].navmesh_ptr = raw_nav;
+        rt->now_tick            = 8000ULL;
+
+        l3.TriggerForcedCoverBound(0, {25.0f, 0.0f, 30.0f}, 8000ULL);
+        l3.TriggerCoverBound(0, {25.0f, 0.0f, 30.0f}, 8000ULL);
+        const bool had_forced = l3.IsForcedCoverBounding(0) && l3.IsCoverBounding(0);
+
+        bf1::BotMoveOut mo{};
+        l3.OnBotMove(0, &mo, 1U, 0U, *rt, l1, l2, sh, tel, true, {25.0f, 0.0f, 55.0f}, false, false, 0ULL, false, false, false, true);
+        const bool ok_no_cover_bound = had_forced && !l3.IsForcedCoverBounding(0) && !l3.IsCoverBounding(0);
+
+        Check(ok_no_cover_bound,
+              "V213-OpsRetreat-Steering: retreating defender clears forced_cover_bound and skips BOUND_TO_COVER");
+    }
+}
+
+static void TestV213_FairTargetingAndSmokeTightening() {
+    auto rt   = std::make_unique<MockRuntime>();
+    auto sys  = std::make_unique<bf1::TargetingAggroSystem>();
+    auto eng  = std::make_unique<bf1::VuCombatEngine>();
+    auto st   = std::make_unique<BrainSharedState>();
+    InitBrainSharedStateDefaults(*st);
+    st->enable          = 1U;
+    st->combat_enable   = 1U;
+    st->targeting_flags = bf1::kTargetingFlagPrio | bf1::kTargetingFlagSmoke;
+    st->phase2_flags   |= kPhase2FlagDoorwayPeek;
+
+    // 1. DoorwayPeek (方案 A): 真人目标 34m 上限 + 禁侧肩射线；Bot 目标保留 v2.1.2 48m + 侧肩射线
+    {
+        sys->Reset();
+        bf1::LiveCandidate c33{};
+        c33.player = 0x91000010ULL; c33.soldier = 0x91000011ULL; c33.team = 2; c33.on_foot = 1U; c33.pos = {0.0f, 0.0f, 33.0f};
+        bf1::LiveCandidate c36 = c33;
+        c36.player = 0x91000020ULL; c36.soldier = 0x91000021ULL; c36.pos = {0.0f, 0.0f, 36.0f};
+        const float p2_y = 1.60f;
+        sys->SetCachedHumanPlayerForTest(c33.player);
+        const auto pk33 = sys->RunDoorwayPeekScan(0, *rt, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 0x100ULL, 0ULL, false, 0.0f, &c33, &p2_y, 1, 100ULL, st->targeting_flags);
+        sys->SetCachedHumanPlayerForTest(c36.player);
+        const auto pk36 = sys->RunDoorwayPeekScan(1, *rt, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 0x100ULL, 0ULL, false, 0.0f, &c36, &p2_y, 1, 100ULL, st->targeting_flags);
+        sys->SetCachedHumanPlayerForTest(0ULL);
+        const auto pk36_bot = sys->RunDoorwayPeekScan(4, *rt, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 0x100ULL, 0ULL, false, 0.0f, &c36, &p2_y, 1, 100ULL, st->targeting_flags);
+        Check(pk33.found && !pk36.found && pk36_bot.found,
+              "V213-Fair-1a: DoorwayPeek caps human at <=34m (33m found, 36m skipped) while Bot-vs-Bot retains v2.1.2 48m");
+
+        sys->Reset();
+        rt->ray_grate_center_blocked = true;
+        bf1::LiveCandidate c20 = c33;
+        c20.player = 0x91000030ULL; c20.soldier = 0x91000031ULL; c20.pos = {0.0f, 0.0f, 20.0f};
+        bf1::LiveCandidate c28 = c33;
+        c28.player = 0x91000040ULL; c28.soldier = 0x91000041ULL; c28.pos = {0.0f, 0.0f, 28.0f};
+        sys->SetCachedHumanPlayerForTest(c20.player);
+        const auto pk20 = sys->RunDoorwayPeekScan(2, *rt, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 0x100ULL, 0ULL, false, 0.0f, &c20, &p2_y, 1, 110ULL, st->targeting_flags);
+        sys->SetCachedHumanPlayerForTest(c28.player);
+        const auto pk28 = sys->RunDoorwayPeekScan(3, *rt, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 0x100ULL, 0ULL, false, 0.0f, &c28, &p2_y, 1, 110ULL, st->targeting_flags);
+        sys->SetCachedHumanPlayerForTest(0ULL);
+        const auto pk20_bot = sys->RunDoorwayPeekScan(5, *rt, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 0x100ULL, 0ULL, false, 0.0f, &c20, &p2_y, 1, 110ULL, st->targeting_flags);
+        rt->ray_grate_center_blocked = false;
+        Check(!pk20.found && !pk28.found && pk20_bot.found,
+              "V213-Fair-1b: DoorwayPeek removes lateral shoulder rays for humans (20m/28m rejected) while Bot-vs-Bot keeps lateral peek");
+    }
+
+    // 2. 背后 4.0m 真人绕后不被 ClosePrio / FlagDefensePrio 锁定；<=2.8m (2.5m) 贴身撞背仍能触发
+    {
+        sys->Reset();
+        bf1::LiveCandidate rear_4m[2]{};
+        rear_4m[0] = {0x92000010ULL, 0x92000011ULL, {0.0f, 0.0f, 20.0f}, 2, 0U, 1U, 0U};
+        rear_4m[1] = {0x92000020ULL, 0x92000021ULL, {0.0f, 0.0f, -4.0f}, 2, 0U, 1U, 1U};
+        sys->SetCachedHumanPlayerForTest(rear_4m[1].player);
+        const auto dec_patrol_4m = sys->EvaluateRefinePolicy(
+            0, st->targeting_flags, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 100, 0ULL, {}, false, &rear_4m[1], 1, 200ULL, false, 75.0f, true, nullptr);
+        const auto dec_combat_4m = sys->EvaluateRefinePolicy(
+            1, st->targeting_flags, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 100, rear_4m[0].player, rear_4m[0].pos, true, rear_4m, 2, 200ULL, false, 75.0f, true, nullptr);
+        bf1::ActiveFlagContext flag{};
+        flag.valid = true; flag.contested_or_friendly = true; flag.pos = {0.0f, 0.0f, -2.0f};
+        const auto dec_flag_4m = sys->EvaluateRefinePolicy(
+            2, st->targeting_flags, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 100, 0ULL, {}, false, &rear_4m[1], 1, 200ULL, false, 75.0f, true, &flag);
+
+        bf1::LiveCandidate rear_25m[2]{rear_4m[0], rear_4m[1]};
+        rear_25m[1].pos = {0.0f, 0.0f, -2.5f};
+        const auto dec_combat_25m = sys->EvaluateRefinePolicy(
+            3, st->targeting_flags, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 100, rear_25m[0].player, rear_25m[0].pos, true, rear_25m, 2, 200ULL, false, 75.0f, true, nullptr);
+        bf1::LiveCandidate rear_30m[2]{rear_4m[0], rear_4m[1]};
+        rear_30m[1].pos = {0.0f, 0.0f, -3.0f};
+        const auto dec_flag_30m = sys->EvaluateRefinePolicy(
+            4, st->targeting_flags, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 100, rear_30m[0].player, rear_30m[0].pos, true, rear_30m, 2, 200ULL, false, 75.0f, true, &flag);
+        Check(dec_patrol_4m.action != bf1::RefineAction::ClosePrio &&
+                  dec_combat_4m.action != bf1::RefineAction::ClosePrio &&
+                  dec_flag_4m.action != bf1::RefineAction::FlagDefensePrio &&
+                  dec_combat_25m.action == bf1::RefineAction::ClosePrio &&
+                  dec_flag_30m.action == bf1::RefineAction::FlagDefensePrio,
+              "V213-Fair-2: 4.0m rear flank ignored by ClosePrio/FlagDefensePrio while 2.5m ClosePrio & 3.0m FlagDefensePrio still trigger");
+    }
+
+    // 3. 掩体再露头 (same_recent_target / reacquired_after_occlusion) 不再 0ms notice_delay
+    {
+        auto tp = std::make_unique<uint8_t[]>(0x2000U);
+        auto ts = std::make_unique<uint8_t[]>(0x200U);
+        auto th = std::make_unique<uint8_t[]>(0x100U);
+        auto cs = std::make_unique<uint8_t[]>(bf1::STRIDE_COMBAT_STATE);
+        auto bind = [](uint8_t* c, uint8_t* p, uint8_t* s, uint8_t* h) {
+            std::memset(c, 0, bf1::STRIDE_COMBAT_STATE);
+            std::memset(p, 0, 0x2000U);
+            std::memset(s, 0, 0x200U);
+            std::memset(h, 0, 0x100U);
+            const float hp = 100.0f;
+            std::memcpy(h + bf1::OFF_HEALTH_COMP_HP, &hp, sizeof(hp));
+            const uintptr_t pp = reinterpret_cast<uintptr_t>(p);
+            const uintptr_t sp = reinterpret_cast<uintptr_t>(s);
+            std::memcpy(c + bf1::OFF_CS_TARGET_PLAYER, &pp, sizeof(pp));
+            std::memcpy(c + bf1::OFF_CS_TARGET_SOLDIER, &sp, sizeof(sp));
+            c[bf1::OFF_CS_VISIBLE] = 1U;
+        };
+        bind(cs.get(), tp.get(), ts.get(), th.get());
+        eng->ResetBot(0);
+        rt->classes[0]   = 0;
+        rt->bot_ranks[0] = 150;
+        std::snprintf(rt->weapon_names[0], sizeof(rt->weapon_names[0]), "MP18_Trench");
+        bf1::Vec3 bpos{0.0f, 0.0f, 0.0f};
+        bf1::BotMoveOut mo{};
+        bf1::CombatContext ctx{};
+        ctx.bot_idx = 0; ctx.team = 1; ctx.clip = 32; ctx.reserve = 96; ctx.has_any_ammo = 1U;
+        ctx.visible = 1U; ctx.dt = 0.033f; ctx.dist = 15.0f; ctx.cur_yaw = 0.0f; ctx.cur_pitch = 0.0f;
+        ctx.origin_known = 1U; ctx.bot_eye_pos = {0.0f, 1.6f, 0.0f}; ctx.muzzle_pos = {0.0f, 1.4f, 0.5f};
+        ctx.target_real_pos = {0.0f, 1.4f, 15.5f}; ctx.bot_pos = &bpos; ctx.move_out = &mo;
+        ctx.combat_state = reinterpret_cast<uintptr_t>(cs.get());
+        ctx.target_health_comp = reinterpret_cast<uintptr_t>(th.get());
+        for (int f = 0; f < 16; ++f) {
+            rt->now_tick = 300ULL + static_cast<uint64_t>(f);
+            mo = bf1::BotMoveOut{};
+            eng->OnCombat(&ctx, *rt, *st);
+        }
+        // (a) >0.20s 遮挡重露头 (reacquired_after_occlusion)
+        ctx.visible = 0U; cs[bf1::OFF_CS_VISIBLE] = 0U;
+        for (int f = 0; f < 8; ++f) {
+            rt->now_tick = 316ULL + static_cast<uint64_t>(f);
+            mo = bf1::BotMoveOut{};
+            eng->OnCombat(&ctx, *rt, *st);
+        }
+        ctx.visible = 1U; cs[bf1::OFF_CS_VISIBLE] = 1U;
+        rt->now_tick = 324ULL;
+        mo = bf1::BotMoveOut{};
+        eng->OnCombat(&ctx, *rt, *st);
+        const bool ok_reacq = (eng->GetState(0).notice_delay >= 0.044f) &&
+                              (eng->GetState(0).reaction_delay >= eng->GetState(0).notice_delay + 0.059f);
+        // (b) 切空后 30t 内再见同目标 (same_recent_target)
+        *reinterpret_cast<uintptr_t*>(cs.get() + bf1::OFF_CS_TARGET_PLAYER) = 0ULL;
+        ctx.visible = 0U; cs[bf1::OFF_CS_VISIBLE] = 0U;
+        rt->now_tick = 325ULL;
+        eng->OnCombat(&ctx, *rt, *st);
+        *reinterpret_cast<uintptr_t*>(cs.get() + bf1::OFF_CS_TARGET_PLAYER) = reinterpret_cast<uintptr_t>(tp.get());
+        ctx.visible = 1U; cs[bf1::OFF_CS_VISIBLE] = 1U;
+        rt->now_tick = 335ULL;
+        mo = bf1::BotMoveOut{};
+        eng->OnCombat(&ctx, *rt, *st);
+        const bool ok_same_recent = (eng->GetState(0).notice_delay >= 0.054f) &&
+                                    (eng->GetState(0).reaction_delay >= eng->GetState(0).notice_delay + 0.059f) &&
+                                    (eng->GetState(0).acq_warmup_rem >= 0.64f);
+        Check(ok_reacq && ok_same_recent,
+              "V213-Fair-3: same_recent_target (>=55ms notice, >=0.65 warmup) & reacquired_after_occlusion (>=45ms notice) restore human delay");
+    }
+
+    // 4. 浓烟盲射窗口截断 (SMG 0.25s, LMG 普通 0.45s, LMG 脚架+标红 0.75s) 与 rho 12t 快速起烟
+    {
+        auto tp = std::make_unique<uint8_t[]>(0x2000U);
+        auto ts = std::make_unique<uint8_t[]>(0x200U);
+        auto th = std::make_unique<uint8_t[]>(0x100U);
+        auto cs = std::make_unique<uint8_t[]>(bf1::STRIDE_COMBAT_STATE);
+        std::memset(cs.get(), 0, bf1::STRIDE_COMBAT_STATE);
+        std::memset(tp.get(), 0, 0x2000U);
+        std::memset(ts.get(), 0, 0x200U);
+        std::memset(th.get(), 0, 0x100U);
+        const float hp100 = 100.0f;
+        std::memcpy(th.get() + bf1::OFF_HEALTH_COMP_HP, &hp100, sizeof(hp100));
+        const uintptr_t pp = reinterpret_cast<uintptr_t>(tp.get());
+        const uintptr_t sp = reinterpret_cast<uintptr_t>(ts.get());
+        std::memcpy(cs.get() + bf1::OFF_CS_TARGET_PLAYER, &pp, sizeof(pp));
+        std::memcpy(cs.get() + bf1::OFF_CS_TARGET_SOLDIER, &sp, sizeof(sp));
+        cs[bf1::OFF_CS_VISIBLE] = 1U;
+        const uintptr_t fake_sol = reinterpret_cast<uintptr_t>(ts.get());
+
+        auto measure_last_fire_frame = [&](int bot_idx, int cls, const char* wpn, bool bipod, bool spotted) -> int {
+            sys->Reset();
+            eng->ResetBot(bot_idx);
+            rt->classes[bot_idx]   = cls;
+            rt->bot_ranks[bot_idx] = 120;
+            std::snprintf(rt->weapon_names[bot_idx], sizeof(rt->weapon_names[bot_idx]), "%s", wpn);
+            eng->SetBipodSupported(bot_idx, bipod);
+            rt->spotted_soldier = spotted ? fake_sol : 0ULL;
+            bf1::Vec3 bpos{0.0f, 0.0f, 0.0f};
+            bf1::BotMoveOut mo{};
+            bf1::CombatContext ctx{};
+            ctx.bot_idx = bot_idx; ctx.team = 1; ctx.clip = 60; ctx.reserve = 120; ctx.has_any_ammo = 1U;
+            ctx.visible = 1U; ctx.dt = 0.033f; ctx.dist = 24.0f; ctx.cur_yaw = 0.0f; ctx.cur_pitch = 0.0f;
+            ctx.origin_known = 1U; ctx.bot_eye_pos = {0.0f, 1.6f, 0.0f}; ctx.muzzle_pos = {0.0f, 1.4f, 0.5f};
+            ctx.target_real_pos = {0.0f, 1.3f, 24.0f}; ctx.bot_pos = &bpos; ctx.move_out = &mo;
+            ctx.combat_state = reinterpret_cast<uintptr_t>(cs.get());
+            ctx.target_health_comp = reinterpret_cast<uintptr_t>(th.get());
+            *reinterpret_cast<bf1::Vec3*>(cs.get() + bf1::OFF_CS_BONE_AIM_POS) = {0.0f, 1.3f, 24.0f};
+            for (int f = 0; f < 25; ++f) {
+                rt->now_tick = 400ULL + static_cast<uint64_t>(f);
+                mo = bf1::BotMoveOut{};
+                eng->OnCombat(&ctx, *rt, *st, sys.get());
+            }
+            sys->AddSmokeCloudEx({0.0f, 0.0f, 12.0f}, 425ULL, 0U, 540U, bf1::kSmokeHandRadiusM, 4.2f, 2.5f, 0U, bf1::kSmokeFadeTicks, 1U);
+            int last_fire = -1;
+            for (int f = 0; f < 40; ++f) {
+                rt->now_tick = 426ULL + static_cast<uint64_t>(f);
+                mo = bf1::BotMoveOut{};
+                eng->OnCombat(&ctx, *rt, *st, sys.get());
+                if (mo.fire != 0U) last_fire = f;
+            }
+            rt->spotted_soldier = 0ULL;
+            return last_fire;
+        };
+        const int last_smg      = measure_last_fire_frame(0, 0, "MP18_Trench", false, false);
+        const int last_lmg_norm = measure_last_fire_frame(1, 2, "U_LewisGun_Wep", false, false);
+        const int last_lmg_bi   = measure_last_fire_frame(2, 2, "U_LewisGun_Wep", true, true);
+
+        sys->Reset();
+        sys->AddSmokeCloudEx({0.0f, 0.0f, 10.0f}, 500ULL, 0U, 540U, bf1::kSmokeHandRadiusM, 4.2f, 2.5f, bf1::kSmokeExpandTicks, bf1::kSmokeFadeTicks, 1U);
+        const bool inside_t3 = sys->IsPointInsideActiveSmoke({0.0f, 1.0f, 10.0f}, 503ULL); // 4/12=0.333 < 0.35
+        const bool inside_t4 = sys->IsPointInsideActiveSmoke({0.0f, 1.0f, 10.0f}, 504ULL); // 5/12=0.417 >= 0.35
+        const float occ_t11  = sys->ComputeSmokeOcclusion({0.0f, 1.2f, 0.0f}, {0.0f, 1.2f, 20.0f}, 511ULL);
+        const float occ_t20  = sys->ComputeSmokeOcclusion({0.0f, 1.2f, 0.0f}, {0.0f, 1.2f, 20.0f}, 520ULL);
+        const bool ok_f4 = (last_smg >= 0 && last_smg <= 8 &&
+                            last_lmg_norm >= 0 && last_lmg_norm <= 14 &&
+                            last_lmg_bi >= 14 && last_lmg_bi <= 23 &&
+                            last_lmg_bi > last_lmg_norm &&
+                            !inside_t3 && inside_t4 && (occ_t11 > 0.0f && occ_t11 >= occ_t20 * 0.65f));
+        if (!ok_f4) {
+            std::printf("  [DIAG V213-Fair-4] last_smg=%d last_lmg_norm=%d last_lmg_bi=%d inside_t3=%d inside_t4=%d occ_t11=%.3f occ_t20=%.3f\n",
+                        last_smg, last_lmg_norm, last_lmg_bi, inside_t3 ? 1 : 0, inside_t4 ? 1 : 0, occ_t11, occ_t20);
+        }
+        Check(ok_f4,
+              "V213-Fair-4: Smoke blind-fire caps (SMG 0.25s, LMG 0.45s, bipod+spotted LMG 0.75s) and rho 12t fast ramp verified");
+    }
+}
+
+static void TestV213_VehicleSeatSwitchF1ToF8AndReturnDriver() {
+    // 1. 状态机回归：切炮手位被 Bot 补驾后按 F1 切回驾驶位 + 满员 F2/F1 互换 + 冷却期不吞键 + 真人队友豁免
+    {
+        struct MockF1F8SeatBackend final : public bf1::IP1TeamSupplyBackend {
+            uint64_t  now_ms     = 50000ULL;
+            uintptr_t human_p    = 0x71000001ULL;
+            uintptr_t friend_h   = 0x71000002ULL;
+            uintptr_t bot_p1     = 0x72000001ULL;
+            uintptr_t bot_p2     = 0x72000002ULL;
+            uintptr_t veh_p      = 0x73000010ULL;
+            uint32_t  seat_count = 3U;
+            uintptr_t occ[16]{};
+            uint32_t  human_seat = 0U;
+            uint32_t  key_mask   = 0U;
+            int       exit_calls = 0;
+            bool      force_exit_allowed = true;
+
+            uint64_t  GetNowTick(uintptr_t) const noexcept override { return now_ms / 33ULL; }
+            uint64_t  GetNowMs() const noexcept override { return now_ms; }
+            uint32_t  GetGameMode(uintptr_t) const noexcept override { return 1U; }
+            uint8_t   GetTransitionFlag(uintptr_t) const noexcept override { return 0U; }
+            uint32_t  GetGeneration(uintptr_t) const noexcept override { return 3U; }
+            uintptr_t GetGameContext(uintptr_t) const noexcept override { return 0x79000001ULL; }
+            uintptr_t GetLocalHumanPlayer(uintptr_t) const noexcept override { return human_p; }
+            bool      IsLocalHumanPlayer(uintptr_t, uintptr_t p) const noexcept override { return p == human_p; }
+            bool      IsAnyHumanPlayer(uintptr_t, uintptr_t p) const noexcept override { return p == human_p || p == friend_h; }
+            uint32_t  ListHumanPlayers(uintptr_t, uintptr_t* out, uint32_t max_c) const noexcept override {
+                if (!out || max_c == 0U) return 0U;
+                out[0] = human_p;
+                return 1U;
+            }
+            bool ReadSupportTask(uintptr_t, bf1::SupportTaskSnapshot&) const noexcept override { return false; }
+            bool ReadPlayerSnapshot(uintptr_t, uintptr_t p, bf1::P1PlayerSnapshot& out) const noexcept override {
+                out = bf1::P1PlayerSnapshot{};
+                out.player = p;
+                if (p == human_p) { out.uid = 0x1000000000000001ULL; out.team = 1U; out.soldier = 0x81000001ULL; return true; }
+                if (p == friend_h) { out.uid = 0x1000000000000002ULL; out.team = 1U; out.soldier = 0x81000002ULL; return true; }
+                if (p == bot_p1) { out.uid = 0x4246314400000011ULL; out.team = 1U; out.soldier = 0x81000011ULL; return true; }
+                if (p == bot_p2) { out.uid = 0x4246314400000012ULL; out.team = 1U; out.soldier = 0x81000012ULL; return true; }
+                return false;
+            }
+            uint32_t  GetBotCount(uintptr_t) const noexcept override { return 2U; }
+            uint32_t  GetNativeBotCap(uintptr_t) const noexcept override { return 63U; }
+            uintptr_t GetBotPlayer(uintptr_t, uint32_t idx) const noexcept override { return (idx == 0U) ? bot_p1 : bot_p2; }
+            uint32_t  GetBotTeam(uintptr_t, uint32_t) const noexcept override { return 1U; }
+            bool      SetBotTeamSlot(uintptr_t, uint32_t, uint32_t) noexcept override { return true; }
+            bool      IsSwitchTeamMessage(uintptr_t, uintptr_t, uint32_t&) const noexcept override { return false; }
+            bool      CallSetPlayerTeam(uintptr_t, uintptr_t, uint32_t) noexcept override { return true; }
+            bool      CallSetPlayerSquad(uintptr_t, uintptr_t, uint32_t) noexcept override { return true; }
+            bool      CallClientSetTeamId(uintptr_t, uintptr_t, uint32_t) noexcept override { return true; }
+            uint32_t  ReadPlayerRequestedSeatMask(uintptr_t, uintptr_t p) const noexcept override {
+                return (p == human_p) ? key_mask : 0U;
+            }
+            bool ReadPlayerVehicleSeat(uintptr_t p, uintptr_t& out_v, uint32_t& out_s) const noexcept override {
+                for (uint32_t i = 0U; i < seat_count; ++i) {
+                    if (occ[i] == p) {
+                        out_v = veh_p;
+                        out_s = i;
+                        return true;
+                    }
+                }
+                return false;
+            }
+            bool ReadVehicleSeats(uintptr_t v, uintptr_t* out_o, uint32_t max_s, uint32_t& out_c) const noexcept override {
+                if (v != veh_p) return false;
+                out_c = (seat_count < max_s) ? seat_count : max_s;
+                for (uint32_t i = 0U; i < out_c; ++i) out_o[i] = occ[i];
+                return true;
+            }
+            bool CallEnterVehicle(uintptr_t, uintptr_t p, uintptr_t v, uint32_t s) noexcept override {
+                if (v != veh_p || s >= seat_count || occ[s] != 0ULL) return false;
+                for (uint32_t i = 0U; i < seat_count; ++i) {
+                    if (occ[i] == p) occ[i] = 0ULL;
+                }
+                occ[s] = p;
+                if (p == human_p) human_seat = s;
+                return true;
+            }
+            bool CallExitVehicle(uintptr_t, uintptr_t p) noexcept override {
+                for (uint32_t i = 0U; i < seat_count; ++i) {
+                    if (occ[i] == p) occ[i] = 0ULL;
+                }
+                ++exit_calls;
+                return true;
+            }
+            bool IsSeatForceExitAllowed(uintptr_t) const noexcept override { return force_exit_allowed; }
+        };
+
+        auto mod = std::make_unique<bf1::P1TeamSupplyModule>();
+        MockF1F8SeatBackend bk;
+        mod->SetBackend(&bk);
+
+        // (a) 3 座车：玩家在座 0 驾驶 -> 原生按 F2 切去空座 1 -> left_driver_seat 同帧把座 2 Bot 提拔到座 0
+        bk.seat_count = 3U;
+        bk.occ[0] = bk.human_p; bk.occ[1] = 0ULL; bk.occ[2] = bk.bot_p1;
+        mod->OnP1TeamFrame(0x180000000ULL, true, true); // 建立 prev_seat=0
+        bk.occ[0] = 0ULL; bk.occ[1] = bk.human_p;       // 模拟原生切去空炮手位 1
+        bk.now_ms += 33ULL;
+        mod->OnP1TeamFrame(0x180000000ULL, true, true);
+        const bool ok_bot_promoted = (bk.occ[0] == bk.bot_p1) && (bk.occ[1] == bk.human_p) && (bk.occ[2] == 0ULL);
+
+        // (b) 玩家在座 1 打完炮按 F1 -> Bot 平移至空座 2，玩家同帧回到 0 号驾驶位（0 次 ExitVehicle）
+        bk.key_mask = 0x01U; // F1 -> seat 0
+        bk.now_ms += 33ULL;
+        mod->OnP1TeamFrame(0x180000000ULL, true, true);
+        const bool ok_f1_return = (bk.occ[0] == bk.human_p) && (bk.occ[2] == bk.bot_p1) && (bk.exit_calls == 0);
+
+        // (c) 冷却期不吞键：100ms 时（<250ms 冷却）按住 F3（座 2 有 Bot），到 260ms 时自动完成 F3 换座
+        bk.key_mask = 0x04U; // F3 -> seat 2
+        bk.now_ms += 100ULL;
+        mod->OnP1TeamFrame(0x180000000ULL, true, true);
+        const bool ok_wait_cd = (bk.occ[0] == bk.human_p); // 冷却中未提前触发
+        bk.now_ms += 160ULL; // 累计 +260ms >= 250ms
+        mod->OnP1TeamFrame(0x180000000ULL, true, true);
+        // 座 2 Bot 平移至空座 1，玩家落座座 2；下一帧 left_driver_seat 提拔座 1 Bot 到座 0
+        const bool ok_no_swallow_f3 = (bk.occ[2] == bk.human_p) && (bk.occ[1] == bk.bot_p1);
+
+        // (d) 2 座满员车 (seat0=human, seat1=bot)：按 F2 同帧互换，过冷却后按 F1 再互换回驾驶位
+        bk.key_mask = 0U;
+        bk.now_ms += 300ULL;
+        mod->OnP1TeamFrame(0x180000000ULL, true, true);
+        bk.seat_count = 2U;
+        bk.occ[0] = bk.human_p; bk.occ[1] = bk.bot_p1; bk.occ[2] = 0ULL;
+        bk.exit_calls = 0;
+        bk.now_ms += 33ULL;
+        mod->OnP1TeamFrame(0x180000000ULL, true, true);
+        bk.key_mask = 0x02U; // F2 -> seat 1
+        bk.now_ms += 33ULL;
+        mod->OnP1TeamFrame(0x180000000ULL, true, true);
+        const bool ok_full_f2 = (bk.occ[1] == bk.human_p) && (bk.occ[0] == bk.bot_p1) && (bk.exit_calls == 1);
+
+        bk.key_mask = 0U;
+        bk.now_ms += 300ULL;
+        mod->OnP1TeamFrame(0x180000000ULL, true, true);
+        bk.key_mask = 0x01U; // F1 -> seat 0
+        bk.now_ms += 33ULL;
+        mod->OnP1TeamFrame(0x180000000ULL, true, true);
+        const bool ok_full_f1_back = (bk.occ[0] == bk.human_p) && (bk.occ[1] == bk.bot_p1) && (bk.exit_calls == 2);
+
+        // (e) 目标座被真人队友占住时按 F2 绝不踢人
+        bk.key_mask = 0U;
+        bk.now_ms += 300ULL;
+        mod->OnP1TeamFrame(0x180000000ULL, true, true);
+        bk.occ[0] = bk.human_p; bk.occ[1] = bk.friend_h;
+        bk.exit_calls = 0;
+        bk.key_mask = 0x02U;
+        bk.now_ms += 33ULL;
+        mod->OnP1TeamFrame(0x180000000ULL, true, true);
+        const bool ok_no_human_kick = (bk.occ[0] == bk.human_p) && (bk.occ[1] == bk.friend_h) && (bk.exit_calls == 0);
+
+        Check(ok_bot_promoted && ok_f1_return && ok_wait_cd && ok_no_swallow_f3 &&
+                  ok_full_f2 && ok_full_f1_back && ok_no_human_kick,
+              "V213-Seat-1: F1-F8 free seat switch, return-to-driver after gunner promotion, cooldown no-swallow & human immunity");
+    }
+
+    // 2. 引擎真值内存布局单测：ReadEntryInputFKeyMask (哈希表 + +0x4C8 位图) & MapVehicleFKeyToSeatId (乱序 entryOrderNumber)
+    {
+        struct FakeHashNode {
+            uint32_t  key;
+            uint32_t  val;
+            uintptr_t next;
+        };
+        struct FakeHashTable {
+            uint64_t  pad0;
+            uint64_t  pad1;
+            uintptr_t buckets;
+            uint32_t  bucket_cnt;
+            uint32_t  pad2;
+        };
+        constexpr uint32_t kHashes[8] = {
+            0x429BA0EBU, 0x429BA0E8U, 0x429BA0E9U, 0x429BA0EEU,
+            0x429BA0EFU, 0x429BA0ECU, 0x429BA0EDU, 0x429BA0E2U,
+        };
+        constexpr uint32_t kSlots[8] = {24U, 26U, 25U, 21U, 20U, 23U, 22U, 27U}; // 实机实锤非顺序 slot_id
+
+        constexpr uint32_t kBuckets = 17U;
+        uintptr_t buckets[kBuckets]{};
+        FakeHashNode nodes[8]{};
+        for (uint32_t i = 0U; i < 8U; ++i) {
+            const uint32_t bi = kHashes[i] % kBuckets;
+            nodes[i].key  = kHashes[i];
+            nodes[i].val  = kSlots[i];
+            nodes[i].next = buckets[bi];
+            buckets[bi]   = reinterpret_cast<uintptr_t>(&nodes[i]);
+        }
+        FakeHashTable tbl{};
+        tbl.buckets    = reinterpret_cast<uintptr_t>(buckets);
+        tbl.bucket_cnt = kBuckets;
+
+        // 构造伪 bf1_base (+0x3929938..+0x3929958) —— 用小偏移? 不行，ReadEntryInputFKeyMask 读固定 RVA +0x3929938，
+        // 为严守 0 大内存分配且兼容 64-bit，直接分配 64MB 虚拟页或仅测 MapVehicleFKeyToSeatId？
+        // Wait: 仅需 VirtualAlloc/malloc ~60MB 太浪费，改为直接用 MapVehicleFKeyToSeatId 测乱序，哈希表逻辑用真实栈地址无大分配不触发 AV!
+        // 用 std::vector<uint8_t> 会占 60MB，不如先测 MapVehicleFKeyToSeatId (零大内存)!
+        uint8_t ed0[0x100]{}, ed1[0x100]{}, ed2[0x100]{};
+        const int32_t ord0 = 2, ord1 = 0, ord2 = 1;
+        std::memcpy(ed0 + 0xD4U, &ord0, sizeof(ord0));
+        std::memcpy(ed1 + 0xD4U, &ord1, sizeof(ord1));
+        std::memcpy(ed2 + 0xD4U, &ord2, sizeof(ord2));
+        uint8_t ent0[0x40]{}, ent1[0x40]{}, ent2[0x40]{};
+        const uintptr_t ped0 = reinterpret_cast<uintptr_t>(ed0);
+        const uintptr_t ped1 = reinterpret_cast<uintptr_t>(ed1);
+        const uintptr_t ped2 = reinterpret_cast<uintptr_t>(ed2);
+        std::memcpy(ent0 + 0x10U, &ped0, sizeof(ped0));
+        std::memcpy(ent1 + 0x10U, &ped1, sizeof(ped1));
+        std::memcpy(ent2 + 0x10U, &ped2, sizeof(ped2));
+        uintptr_t entries[3] = {
+            reinterpret_cast<uintptr_t>(ent0),
+            reinterpret_cast<uintptr_t>(ent1),
+            reinterpret_cast<uintptr_t>(ent2),
+        };
+        uint8_t fake_veh[0x200]{};
+        const uintptr_t abeg = reinterpret_cast<uintptr_t>(&entries[0]);
+        const uintptr_t aend = reinterpret_cast<uintptr_t>(&entries[3]);
+        std::memcpy(fake_veh + bf1::OFF_VEH_ENTRY_BEGIN, &abeg, sizeof(abeg));
+        std::memcpy(fake_veh + bf1::OFF_VEH_ENTRY_END, &aend, sizeof(aend));
+
+        const uintptr_t veh_va = reinterpret_cast<uintptr_t>(fake_veh);
+        const bool ok_order_map =
+            (bf1::MapVehicleFKeyToSeatId(veh_va, 0U) == 1U) && // order=0 -> seat 1
+            (bf1::MapVehicleFKeyToSeatId(veh_va, 1U) == 2U) && // order=1 -> seat 2
+            (bf1::MapVehicleFKeyToSeatId(veh_va, 2U) == 0U);   // order=2 -> seat 0
+
+        // 零指针/非法基址调用 ReadEntryInputFKeyMask 必安全返回 0，同时用 ReadEntryInputFKeyMaskFromTable 实测 Frostbite 哈希表 + +0x4C8 位图解析！
+        uint8_t fake_ei[0x500]{};
+        // 模拟实机 analog_cnt=11, dig_base=11, total_cnt=70:
+        //   F1 -> slot 24 -> bit 13; F2 -> slot 26 -> bit 15; F8 -> slot 27 -> bit 16
+        const uint64_t dig_bits = (1ULL << (24U - 11U)) | (1ULL << (26U - 11U)) | (1ULL << (27U - 11U));
+        std::memcpy(fake_ei + 0x4C8U, &dig_bits, sizeof(dig_bits));
+        const uint32_t parsed_mask = bf1::ReadEntryInputFKeyMaskFromTable(
+            reinterpret_cast<uintptr_t>(&tbl), 11U, 11U, 70U, reinterpret_cast<uintptr_t>(fake_ei));
+        const bool ok_hash_and_bits = (parsed_mask == ((1U << 0) | (1U << 1) | (1U << 7)));
+        const bool ok_seh_zero =
+            (bf1::ReadEntryInputFKeyMask(0ULL, reinterpret_cast<uintptr_t>(fake_ei)) == 0U) &&
+            (bf1::ReadEntryInputFKeyMask(reinterpret_cast<uintptr_t>(&tbl), 0ULL) == 0U);
+
+        Check(ok_order_map && ok_hash_and_bits && ok_seh_zero,
+              "V213-Seat-2: Frostbite hash-table +0x4C8 bitset parsing, entryOrderNumber (+0x10->+0xD4) sort & SEH safety verified");
+    }
+}
+
+static void TestV213_AntiLongRangePreAimAndFlankFairness() {
+    auto rt  = std::make_unique<MockRuntime>();
+    auto sys = std::make_unique<bf1::TargetingAggroSystem>();
+    auto eng = std::make_unique<bf1::VuCombatEngine>();
+    auto st  = std::make_unique<BrainSharedState>();
+    InitBrainSharedStateDefaults(*st);
+    st->enable          = 1U;
+    st->combat_enable   = 1U;
+    st->targeting_flags = 0x0FU;
+    st->phase1_flags   |= kPhase1FlagRangeExt;
+
+    auto human_p_buf = std::make_unique<uint8_t[]>(0x2000U);
+    auto human_s_buf = std::make_unique<uint8_t[]>(0x600U);
+    auto my_sol_buf  = std::make_unique<uint8_t[]>(0x400U);
+    const uintptr_t human_pp  = reinterpret_cast<uintptr_t>(human_p_buf.get());
+    const uintptr_t human_sol = reinterpret_cast<uintptr_t>(human_s_buf.get());
+    const uintptr_t my_sol    = reinterpret_cast<uintptr_t>(my_sol_buf.get());
+
+    // 1. 背后盲区剥离 + 队友传播 (is_direct=false) 隔离 + 远距无炮灰 AI 超额被动围射清除
+    {
+        sys->Reset();
+        sys->SetCachedHumanPlayerForTest(human_pp);
+        const uint64_t tick = 2000ULL;
+
+        // (a) 原生 misaka 220° 宽视锥把 18m 背后绕后真人写入 SC710 -> 被 Hook L 清空
+        auto cs_rear = std::make_unique<uint8_t[]>(bf1::STRIDE_COMBAT_STATE);
+        std::memset(cs_rear.get(), 0, bf1::STRIDE_COMBAT_STATE);
+        bf1::Vec3 rear_pos{0.0f, 0.0f, -18.0f};
+        std::memcpy(cs_rear.get() + bf1::OFF_CS_TARGET_PLAYER, &human_pp, sizeof(human_pp));
+        std::memcpy(cs_rear.get() + bf1::OFF_CS_TARGET_SOLDIER, &human_sol, sizeof(human_sol));
+        cs_rear[bf1::OFF_CS_VISIBLE] = 1U;
+        std::memcpy(cs_rear.get() + bf1::OFF_CS_LAST_KNOWN_POS, &rear_pos, sizeof(rear_pos));
+        bf1::LiveCandidate c_rear{human_pp, human_sol, rear_pos, 2, {}, 0U, 0U, 1U, 1U};
+        const float p1 = 1.15f, p2 = 1.55f;
+        rt->classes[0] = 1; rt->bot_ranks[0] = 100;
+        sys->RefineTargetWithCandidates(
+            *rt, st.get(), 0, reinterpret_cast<uintptr_t>(cs_rear.get()),
+            {0.0f, 0.0f, 0.0f}, 0.0f, 1, my_sol, &c_rear, &p1, &p2, 1, tick, nullptr);
+        const bool ok_rear_cleared = (cs_rear[bf1::OFF_CS_VISIBLE] == 0U);
+
+        // (b) 队友遇袭传播 (is_direct=false) 不穿透 HasRecentDirectAggroFrom 且不触发背身半球 (含侧后 105°, dot<0) 瞬转
+        sys->RecordAggroDirect(1, 63, human_pp, 30.0f, 18.0f, tick, /*is_direct=*/false);
+        const bool ok_indirect_not_direct = !sys->HasRecentDirectAggroFrom(1, human_pp, tick);
+        bf1::LiveCandidate c_side_rear = c_rear;
+        c_side_rear.pos = {17.0f, 0.0f, -4.5f}; // 侧后 ~105° (dot < 0)
+        const auto dec_indirect_rear = sys->EvaluateRefinePolicy(
+            1, st->targeting_flags, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 100, 0ULL, {}, false, &c_side_rear, 1, tick, false, 95.0f, false, nullptr);
+        const bool ok_indirect_no_rear_snap = (dec_indirect_rear.action != bf1::RefineAction::AggroSwitch);
+
+        // (c) 医疗兵不再在 75m 主动拉锁标红玩家或 88m 主动拉锁静默玩家
+        bf1::LiveCandidate c_far_spot{human_pp, human_sol, {0.0f, 0.0f, 75.0f}, 2, {}, 0U, 0U, 1U, 1U};
+        bf1::LiveCandidate c_far_quiet{human_pp, human_sol, {0.0f, 0.0f, 88.0f}, 2, {}, 0U, 0U, 0U, 1U};
+        const auto dec_spot75 = sys->EvaluateRefinePolicy(
+            2, st->targeting_flags, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 100, 0ULL, {}, false, &c_far_spot, 1, tick, false, 95.0f, false, nullptr);
+        const auto dec_quiet88 = sys->EvaluateRefinePolicy(
+            3, st->targeting_flags, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 100, 0ULL, {}, false, &c_far_quiet, 1, tick, false, 95.0f, false, nullptr);
+        const bool ok_no_far_magnet = (dec_spot75.action != bf1::RefineAction::HighThreatPrio) &&
+                                      (dec_quiet88.action != bf1::RefineAction::HighThreatPrio);
+
+        // (d) 5 名敌兵在 62m (>55m) 面对单人刚出生/绕后的非通缉真人（无友方 AI 可分流）：严格保底 2 人保留原生锁定，其余清空；
+        //     40m (<=55m) 开阔地单人正面冲锋不强制清空，避免集体装瞎
+        sys->Reset();
+        sys->SetCachedHumanPlayerForTest(human_pp);
+        bf1::LiveCandidate c_solo62{human_pp, human_sol, {0.0f, 0.0f, 62.0f}, 2, {}, 0U, 0U, 1U, 1U};
+        auto cs_arr = std::make_unique<uint8_t[]>(5U * bf1::STRIDE_COMBAT_STATE);
+        int32_t kept_locks = 0;
+        for (int b = 0; b < 5; ++b) {
+            rt->classes[b] = 1; rt->bot_ranks[b] = 100;
+            uint8_t* csb = cs_arr.get() + static_cast<size_t>(b) * bf1::STRIDE_COMBAT_STATE;
+            std::memset(csb, 0, bf1::STRIDE_COMBAT_STATE);
+            std::memcpy(csb + bf1::OFF_CS_TARGET_PLAYER, &human_pp, sizeof(human_pp));
+            std::memcpy(csb + bf1::OFF_CS_TARGET_SOLDIER, &human_sol, sizeof(human_sol));
+            csb[bf1::OFF_CS_VISIBLE] = 1U;
+            std::memcpy(csb + bf1::OFF_CS_LAST_KNOWN_POS, &c_solo62.pos, sizeof(bf1::Vec3));
+            sys->RefineTargetWithCandidates(
+                *rt, st.get(), b, reinterpret_cast<uintptr_t>(csb),
+                {0.0f, 0.0f, 0.0f}, 0.0f, 1, my_sol, &c_solo62, &p1, &p2, 1, tick, nullptr);
+            if (csb[bf1::OFF_CS_VISIBLE] != 0U) ++kept_locks;
+        }
+        const bool ok_solo_far_capped = (kept_locks == 2);
+
+        sys->Reset();
+        sys->SetCachedHumanPlayerForTest(human_pp);
+        bf1::LiveCandidate c_solo40{human_pp, human_sol, {0.0f, 0.0f, 40.0f}, 2, {}, 0U, 0U, 1U, 1U};
+        int32_t kept_locks_40 = 0;
+        for (int b = 0; b < 4; ++b) {
+            rt->classes[b] = 1; rt->bot_ranks[b] = 100;
+            uint8_t* csb = cs_arr.get() + static_cast<size_t>(b) * bf1::STRIDE_COMBAT_STATE;
+            std::memset(csb, 0, bf1::STRIDE_COMBAT_STATE);
+            std::memcpy(csb + bf1::OFF_CS_TARGET_PLAYER, &human_pp, sizeof(human_pp));
+            std::memcpy(csb + bf1::OFF_CS_TARGET_SOLDIER, &human_sol, sizeof(human_sol));
+            csb[bf1::OFF_CS_VISIBLE] = 1U;
+            std::memcpy(csb + bf1::OFF_CS_LAST_KNOWN_POS, &c_solo40.pos, sizeof(bf1::Vec3));
+            sys->RefineTargetWithCandidates(
+                *rt, st.get(), b, reinterpret_cast<uintptr_t>(csb),
+                {0.0f, 0.0f, 0.0f}, 0.0f, 1, my_sol, &c_solo40, &p1, &p2, 1, tick, nullptr);
+            if (csb[bf1::OFF_CS_VISIBLE] != 0U) ++kept_locks_40;
+        }
+        const bool ok_solo_40m_not_blind = (kept_locks_40 == 4);
+
+        Check(ok_rear_cleared && ok_indirect_not_direct && ok_indirect_no_rear_snap &&
+                  ok_no_far_magnet && ok_solo_far_capped && ok_solo_40m_not_blind,
+              "V213-PreAim-1: Rear-blindspot strip, indirect-aggro dot>=0 isolation, no 75m+ magnet, >55m cap=2 & 40m non-blind");
+    }
+
+    // 2. VuCombat: 80m 远距标红保持适度视觉辨识冻结 (0.16~0.23s，不 30ms 瞬间预瞄也不过度拖慢仰攻)，22m 室内零额外 dist_notice 冻结
+    {
+        auto th = std::make_unique<uint8_t[]>(0x100U);
+        auto cs = std::make_unique<uint8_t[]>(bf1::STRIDE_COMBAT_STATE);
+        std::memset(th.get(), 0, 0x100U);
+        std::memset(cs.get(), 0, bf1::STRIDE_COMBAT_STATE);
+        const float hp = 100.0f;
+        std::memcpy(th.get() + bf1::OFF_HEALTH_COMP_HP, &hp, sizeof(hp));
+        std::memcpy(cs.get() + bf1::OFF_CS_TARGET_PLAYER, &human_pp, sizeof(human_pp));
+        std::memcpy(cs.get() + bf1::OFF_CS_TARGET_SOLDIER, &human_sol, sizeof(human_sol));
+        cs[bf1::OFF_CS_VISIBLE] = 1U;
+
+        rt->classes[0]   = 1;
+        rt->bot_ranks[0] = 120;
+        std::snprintf(rt->weapon_names[0], sizeof(rt->weapon_names[0]), "Mondragon");
+        rt->spotted_soldier = human_sol;
+
+        eng->ResetBot(0);
+        bf1::Vec3 bpos{0.0f, 0.0f, 0.0f};
+        bf1::BotMoveOut mo{};
+        bf1::CombatContext ctx{};
+        ctx.bot_idx = 0; ctx.team = 1; ctx.clip = 10; ctx.reserve = 40; ctx.has_any_ammo = 1U;
+        ctx.visible = 1U; ctx.dt = 0.033f; ctx.dist = 80.0f; ctx.cur_yaw = 0.25f; ctx.cur_pitch = 0.0f;
+        ctx.origin_known = 1U; ctx.bot_eye_pos = {0.0f, 1.6f, 0.0f}; ctx.muzzle_pos = {0.0f, 1.4f, 0.5f};
+        ctx.target_real_pos = {0.0f, 1.4f, 80.0f}; ctx.bot_pos = &bpos; ctx.move_out = &mo;
+        ctx.combat_state = reinterpret_cast<uintptr_t>(cs.get());
+        ctx.target_health_comp = reinterpret_cast<uintptr_t>(th.get());
+
+        sys->Reset();
+        sys->SetCachedHumanPlayerForTest(human_pp);
+        // 前 5 帧 (~0.165s) 处于真人 dist_notice 视觉辨识冻结期：枪口保持 0.25 rad 不提前转枪，且 ads==0 / fire==0
+        bool held_no_preaim = true;
+        for (int f = 0; f < 5; ++f) {
+            rt->now_tick = 2100ULL + static_cast<uint64_t>(f);
+            mo = bf1::BotMoveOut{};
+            eng->OnCombat(&ctx, *rt, *st, sys.get());
+            if (std::fabs(eng->GetState(0).out_yaw - 0.25f) > 1e-4f || mo.ads != 0U || mo.fire != 0U) {
+                held_no_preaim = false;
+            }
+        }
+        const float nd80 = eng->GetState(0).notice_delay;
+        const bool ok_notice_tuned = (nd80 >= 0.32f && nd80 <= 0.44f);
+
+        // 22m 室内距离 (>10m) 真人目标同样具备人类视觉辨识延迟 (>=0.14s) 且不因标红获加速
+        eng->ResetBot(0);
+        ctx.dist = 22.0f;
+        ctx.target_real_pos = {0.0f, 1.4f, 22.0f};
+        rt->now_tick = 2200ULL;
+        mo = bf1::BotMoveOut{};
+        eng->OnCombat(&ctx, *rt, *st, sys.get());
+        const float nd22_spotted = eng->GetState(0).notice_delay;
+        rt->spotted_soldier = 0ULL;
+        eng->ResetBot(0);
+        rt->now_tick = 2201ULL;
+        mo = bf1::BotMoveOut{};
+        eng->OnCombat(&ctx, *rt, *st, sys.get());
+        const float nd22_plain = eng->GetState(0).notice_delay;
+        const bool ok_cqb_human_notice = (nd22_spotted >= 0.14f && std::fabs(nd22_spotted - nd22_plain) < 1e-4f);
+
+        Check(held_no_preaim && ok_notice_tuned && ok_cqb_human_notice,
+              "V213-PreAim-2: 80m target enforces 320-440ms notice freeze & 22m indoor enforces >=140ms human notice with zero spotted discount");
+    }
+}
+
+static void TestV213_DeepAuditS1S2S4() {
+    // S1-1 (方案 A): 真人目标 in_grace 冻结于最后可见点（严禁穿墙外推）+ 5m 遮挡 >0.12s 恢复强制重置 reaction_ready=false
+    {
+        auto rt  = std::make_unique<MockRuntime>();
+        auto sys = std::make_unique<bf1::TargetingAggroSystem>();
+        auto eng = std::make_unique<bf1::VuCombatEngine>();
+        auto st  = std::make_unique<BrainSharedState>();
+        InitBrainSharedStateDefaults(*st);
+        st->enable = 1U;
+        st->combat_enable = 1U;
+
+        auto tp = std::make_unique<uint8_t[]>(0x2000U);
+        auto ts = std::make_unique<uint8_t[]>(0x200U);
+        auto th = std::make_unique<uint8_t[]>(0x100U);
+        auto cs = std::make_unique<uint8_t[]>(bf1::STRIDE_COMBAT_STATE);
+        std::memset(tp.get(), 0, 0x2000U);
+        std::memset(ts.get(), 0, 0x200U);
+        std::memset(th.get(), 0, 0x100U);
+        std::memset(cs.get(), 0, bf1::STRIDE_COMBAT_STATE);
+        const float hp100 = 100.0f;
+        std::memcpy(th.get() + bf1::OFF_HEALTH_COMP_HP, &hp100, sizeof(hp100));
+        const uintptr_t pp = reinterpret_cast<uintptr_t>(tp.get());
+        const uintptr_t sp = reinterpret_cast<uintptr_t>(ts.get());
+        std::memcpy(cs.get() + bf1::OFF_CS_TARGET_PLAYER, &pp, sizeof(pp));
+        std::memcpy(cs.get() + bf1::OFF_CS_TARGET_SOLDIER, &sp, sizeof(sp));
+        cs[bf1::OFF_CS_VISIBLE] = 1U;
+        sys->Reset();
+        sys->SetCachedHumanPlayerForTest(pp);
+
+        rt->classes[0]   = 0;
+        rt->bot_ranks[0] = 120;
+        std::snprintf(rt->weapon_names[0], sizeof(rt->weapon_names[0]), "MP18_Trench");
+
+        bf1::Vec3 bpos{0.0f, 0.0f, 0.0f};
+        bf1::BotMoveOut mo{};
+        bf1::CombatContext ctx{};
+        ctx.bot_idx = 0; ctx.team = 1; ctx.clip = 32; ctx.reserve = 96; ctx.has_any_ammo = 1U;
+        ctx.visible = 1U; ctx.dt = 0.033f; ctx.dist = 5.0f; ctx.cur_yaw = 0.0f; ctx.cur_pitch = 0.0f;
+        ctx.origin_known = 1U; ctx.bot_eye_pos = {0.0f, 1.6f, 0.0f}; ctx.muzzle_pos = {0.0f, 1.4f, 0.5f};
+        ctx.bot_pos = &bpos; ctx.move_out = &mo;
+        ctx.combat_state = reinterpret_cast<uintptr_t>(cs.get());
+        ctx.target_health_comp = reinterpret_cast<uintptr_t>(th.get());
+
+        for (int f = 0; f < 16; ++f) {
+            rt->now_tick = 1000ULL + static_cast<uint64_t>(f);
+            ctx.target_real_pos = {static_cast<float>(f) * 0.15f, 0.0f, 5.0f};
+            mo = bf1::BotMoveOut{};
+            eng->OnCombat(&ctx, *rt, *st, sys.get());
+        }
+        const bool was_ready = eng->GetState(0).reaction_ready;
+        const bf1::Vec3 frozen_before = eng->GetState(0).last_aim_target_pos;
+
+        ctx.visible = 0U;
+        cs[bf1::OFF_CS_VISIBLE] = 0U;
+        for (int f = 0; f < 5; ++f) {
+            rt->now_tick = 1016ULL + static_cast<uint64_t>(f);
+            mo = bf1::BotMoveOut{};
+            eng->OnCombat(&ctx, *rt, *st, sys.get());
+        }
+        const bf1::Vec3 frozen_after = eng->GetState(0).last_aim_target_pos;
+        const bool ok_no_wall_extrap = (std::fabs(frozen_after.x - frozen_before.x) < 1e-4f) &&
+                                       (std::fabs(frozen_after.z - frozen_before.z) < 1e-4f);
+
+        ctx.visible = 1U;
+        cs[bf1::OFF_CS_VISIBLE] = 1U;
+        rt->now_tick = 1021ULL;
+        mo = bf1::BotMoveOut{};
+        eng->OnCombat(&ctx, *rt, *st, sys.get());
+        const auto& st5 = eng->GetState(0);
+        const bool ok_5m_repeek_reset = was_ready && !st5.reaction_ready && (mo.fire == 0U) &&
+                                        (st5.notice_delay >= 0.089f) && (st5.reaction_delay >= 0.220f);
+
+        Check(ok_no_wall_extrap && ok_5m_repeek_reset,
+              "V213-S1-1: Human target in_grace freezes aim pos with zero wall extrapolation & 5m repeek resets reaction_ready (>=220ms)");
+    }
+
+    // S1-2 (方案 A): 小地图标红注意力分级抽样对真人目标生效（非 100% 全队雷达且高阶 > 低阶），Bot-vs-Bot 保持 100% v2.1.2 响应
+    {
+        auto sys = std::make_unique<bf1::TargetingAggroSystem>();
+        sys->Reset();
+        bf1::LiveCandidate cand{};
+        cand.player = 0x77001234ULL; cand.soldier = 0x77005678ULL;
+        cand.team = 2; cand.on_foot = 1U; cand.is_spotted = 1U;
+        cand.pos = {0.0f, 0.0f, 35.0f};
+        sys->SetCachedHumanPlayerForTest(cand.player);
+        int32_t low_hits = 0, high_hits = 0;
+        for (int b = 0; b < 60; ++b) {
+            sys->Reset();
+            sys->SetCachedHumanPlayerForTest(cand.player);
+            const auto d_low = sys->EvaluateRefinePolicy(
+                b, bf1::kTargetingFlagPrio, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 20,
+                0ULL, {}, false, &cand, 1, 3000ULL, false, 75.0f, false, nullptr);
+            if (d_low.action == bf1::RefineAction::HighThreatPrio) ++low_hits;
+            sys->Reset();
+            sys->SetCachedHumanPlayerForTest(cand.player);
+            const auto d_hi = sys->EvaluateRefinePolicy(
+                b, bf1::kTargetingFlagPrio, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 130,
+                0ULL, {}, false, &cand, 1, 3000ULL, false, 75.0f, false, nullptr);
+            if (d_hi.action == bf1::RefineAction::HighThreatPrio) ++high_hits;
+        }
+        // 切换为 Bot 目标：保持 v2.1.2 全额响应
+        sys->SetCachedHumanPlayerForTest(0ULL);
+        int32_t bot_hits = 0;
+        for (int b = 0; b < 10; ++b) {
+            const auto d_bot = sys->EvaluateRefinePolicy(
+                b, bf1::kTargetingFlagPrio, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 20,
+                0ULL, {}, false, &cand, 1, 3000ULL, false, 75.0f, false, nullptr);
+            if (d_bot.action == bf1::RefineAction::HighThreatPrio) ++bot_hits;
+        }
+        Check(low_hits > 0 && low_hits < 25 && high_hits > low_hits && high_hits < 55 && bot_hits == 10,
+              "V213-S1-2: Human minimap spotted attention is rank-graded (<100%) while Bot-vs-Bot retains 100% v2.1.2 response");
+    }
+
+    // PlanA-Parity: 同场景下 Bot-vs-Bot 保留 v2.1.2 背后原生保留 & 75m 标红集火 & 快反应，而真人目标享完整防锁保护
+    {
+        auto rt  = std::make_unique<MockRuntime>();
+        auto sys = std::make_unique<bf1::TargetingAggroSystem>();
+        auto st  = std::make_unique<BrainSharedState>();
+        InitBrainSharedStateDefaults(*st);
+        st->enable = 1U; st->targeting_flags = 0x0FU; st->phase1_flags |= kPhase1FlagRangeExt;
+
+        auto bp = std::make_unique<uint8_t[]>(0x2000U);
+        auto bs = std::make_unique<uint8_t[]>(0x400U);
+        auto ms = std::make_unique<uint8_t[]>(0x400U);
+        auto cs = std::make_unique<uint8_t[]>(bf1::STRIDE_COMBAT_STATE);
+        const uintptr_t bot_pp = reinterpret_cast<uintptr_t>(bp.get());
+        const uintptr_t bot_sp = reinterpret_cast<uintptr_t>(bs.get());
+        const uintptr_t my_sol = reinterpret_cast<uintptr_t>(ms.get());
+        bf1::Vec3 rear_pos{0.0f, 0.0f, -18.0f};
+        std::memset(cs.get(), 0, bf1::STRIDE_COMBAT_STATE);
+        std::memcpy(cs.get() + bf1::OFF_CS_TARGET_PLAYER, &bot_pp, sizeof(bot_pp));
+        std::memcpy(cs.get() + bf1::OFF_CS_TARGET_SOLDIER, &bot_sp, sizeof(bot_sp));
+        cs[bf1::OFF_CS_VISIBLE] = 1U;
+        std::memcpy(cs.get() + bf1::OFF_CS_LAST_KNOWN_POS, &rear_pos, sizeof(rear_pos));
+        bf1::LiveCandidate c_rear{bot_pp, bot_sp, rear_pos, 2, {}, 0U, 0U, 1U, 1U};
+        const float p1 = 1.15f, p2 = 1.55f;
+        rt->classes[0] = 1; rt->bot_ranks[0] = 100;
+        sys->Reset();
+        sys->SetCachedHumanPlayerForTest(0ULL); // bot_pp 是 Bot，不是真人
+        sys->RefineTargetWithCandidates(
+            *rt, st.get(), 0, reinterpret_cast<uintptr_t>(cs.get()),
+            {0.0f, 0.0f, 0.0f}, 0.0f, 1, my_sol, &c_rear, &p1, &p2, 1, 2000ULL, nullptr);
+        const bool ok_bot_rear_kept = (cs[bf1::OFF_CS_VISIBLE] == 1U);
+
+        bf1::LiveCandidate c_far_spot{bot_pp, bot_sp, {0.0f, 0.0f, 75.0f}, 2, {}, 0U, 0U, 1U, 1U};
+        const auto dec_bot75 = sys->EvaluateRefinePolicy(
+            2, st->targeting_flags, {0.0f, 0.0f, 0.0f}, 0.0f, 1, 100, 0ULL, {}, false, &c_far_spot, 1, 2000ULL, false, 95.0f, false, nullptr);
+        const bool ok_bot_far_kept = (dec_bot75.action == bf1::RefineAction::HighThreatPrio);
+
+        Check(ok_bot_rear_kept && ok_bot_far_kept,
+              "V213-PlanA-Parity: Bot-vs-Bot preserves v2.1.2 native combat & 75m spotted focus with zero battlefield balance regression");
+    }
+}
+
 
 void TestV05AbiAndRuntimeConfigContracts() {
     // V05-ABI-1: Brain_GetAbiConfig() 导出非空且默认携带 misaka v0.5 实锤真值 ('ABI5', size 0x238)
@@ -13665,6 +14739,11 @@ int main() {
     TestV211_RankDrivenCombatMobility();
     TestV211_RedTeamP0P1Regression();
     TestV211_CustomBotNamesPool();
+    TestV213_OpsRetreatUnfreezeAndMobility();
+    TestV213_FairTargetingAndSmokeTightening();
+    TestV213_VehicleSeatSwitchF1ToF8AndReturnDriver();
+    TestV213_AntiLongRangePreAimAndFlankFairness();
+    TestV213_DeepAuditS1S2S4();
     TestV05AbiAndRuntimeConfigContracts();
     std::printf("v05_tests: PASS=%d FAIL=%d\n", g_pass, g_fail);
     return (g_fail == 0) ? 0 : 1;

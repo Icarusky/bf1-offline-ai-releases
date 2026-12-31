@@ -894,7 +894,8 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
                                  bool target_dir_hot_death_zone,
                                  bool ops_push_into_zone,
                                  bool ops_sprint_approach,
-                                 bool ops_smoke_push) noexcept {
+                                 bool ops_smoke_push,
+                                 bool ops_retreating_def) noexcept {
     ++shared.combat_calls;
 
     if (!IsValidUserPtr(ctx) ||
@@ -1036,6 +1037,8 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
     }
     const float eff_grace_sec = std::max(vel_grace_sec, bipod_suppress_sec);
 
+    const bool tgt_is_human = (targeting != nullptr) && targeting->IsHumanTarget(target_player);
+
     // ------------------------------------------------------------------------
     // 可见性 vs 0.25s 遮挡宽限期 / 1.8~2.8s 架枪持续压制窗口判定
     // ------------------------------------------------------------------------
@@ -1043,10 +1046,8 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
     bool in_bipod_suppress = false;
     bool reacquired_after_occlusion = false;
     if (ctx->visible != 0U) {
-        // S6-2 实机修补：将短时微遮挡免重置阈值回调至 0.20s (6帧)，避免队友擦身/砖缝/草叶 2~3 帧抖动反复重置 reaction_ready 导致发呆；
-        // 真正缩回掩体超过 0.20s 再次探头仍触发 reacquired_after_occlusion 复瞄门控。
-        const float reacq_thresh = 0.20f;
-        if (st.lost_sight_sec > reacq_thresh) {
+        // v2.1.3 方案A: 仅对真人目标收紧微遮挡免重置门槛至 0.12s，Bot vs Bot 维持 v2.1.2 原版 0.20s
+        if (st.lost_sight_sec > 0.12f) {
             reacquired_after_occlusion = true;
         }
         st.lost_sight_sec = 0.0f;
@@ -1483,7 +1484,7 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
                     const float max_chest_y = ctx->target_real_pos.y + 1.25f;
                     // v0.4 CQB: 收紧 bone_lat_off 穿透压胸条件（仅真实被掩体挡胸 shot_clear==0 且 >=0.30m 才放行高骨骼点），
                     // 彻底杜绝平地侧身跑动绕过 max_chest_y 直锁原生 1.48m 锁骨/下巴导致支援高爆头率！
-                    // Wave 2A (专题 A-补充): 非预瞄初见预热期且尚未实证胸口被挡时，屏蔽 IsPeekPointLocked 绕过 max_chest_y 直瞬锁目标顶
+                    // Wave 2A (专题 A-补充): 非预瞄初见预热期且尚未实证胸口被挡时，屏蔽 IsPeekPointLocked 绕过 max_chest_y 直瞬瞄头部顶
                     bool suppress_peek_head_warmup =
                         (st.acq_warmup_rem > 0.25f && st.last_init_ang > 0.31f &&
                          !(st.has_ray_cache && st.shot_clear == 0U));
@@ -1540,7 +1541,7 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
                              ? st.last_unsmoked_aim_pos
                              : st.last_aim_target_pos;
     } else {
-        // 0.25s 遮挡宽限期：轻度衰减速度并外推最后已知目标点，避免闪身清零
+        // v2.1.3 方案A: 对真人目标严禁遮挡期穿墙外推；Bot vs Bot 保持 v2.1.2 原版追踪外推
         const float vel_decay = std::exp(-dt / 0.35f);
         st.v_real.x *= vel_decay;
         st.v_real.y *= vel_decay;
@@ -1549,10 +1550,11 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
         st.v_seen.y *= vel_decay;
         st.v_seen.z *= vel_decay;
         st.time_since_prev_sample += dt;
-
-        st.last_aim_target_pos.x += st.v_seen.x * dt;
-        st.last_aim_target_pos.y += st.v_seen.y * dt;
-        st.last_aim_target_pos.z += st.v_seen.z * dt;
+        if (!tgt_is_human) {
+            st.last_aim_target_pos.x += st.v_seen.x * dt;
+            st.last_aim_target_pos.y += st.v_seen.y * dt;
+            st.last_aim_target_pos.z += st.v_seen.z * dt;
+        }
         aim_target_pos = st.last_aim_target_pos;
     }
 
@@ -1586,7 +1588,9 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
 
     const float t_flight = SolveQuadraticInterceptTime(rel_pos, st.v_seen, ballistics.muzzle_speed);
     // V2.5: 狙击手按等级引入移动靶提前量估算偏差（还原中低等级玩狙欠提前/过提前的真实感）
-    const float lead_mul = (kind == WeaponKind::Sniper) ? st.sniper_lead_bias : 1.0f;
+    // v2.1.3 方案A: 仅对真人目标 >25m 未完成反应确认前削减提前量，Bot vs Bot 保持 v2.1.2 原版
+    const float pre_react_lead_scale = (tgt_is_human && !st.reaction_ready && dist > 25.0f) ? 0.25f : 1.0f;
+    const float lead_mul = ((kind == WeaponKind::Sniper) ? st.sniper_lead_bias : 1.0f) * pre_react_lead_scale;
     const Vec3 lead_offset{
         st.v_seen.x * t_flight * lead_mul,
         st.v_seen.y * t_flight * lead_mul,
@@ -1692,104 +1696,121 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
                                 : 0.0f;
         const bool recent_aggro_turn = (targeting != nullptr) && targeting->ConsumeRecentAggroTurn(bot_idx, now_tick);
         const float react_jitter = (st.reaction_trait - 0.5f) * 0.03f; // ±15ms 个体微差异
+        // v2.1.3 方案A: 对真人目标启用真人化视觉辨识与反应下限 (10m起步 dist_notice + 220..420ms Zone 0)；
+        // Bot vs Bot 100% 维持 v2.1.2 原版黄金节奏，绝不破坏全图兵线与攻防生态！
+        const float dist_notice = tgt_is_human
+                                      ? (ClampF((dist - 10.0f) * 0.0035f, 0.0f, 0.30f) * tier_react_mult)
+                                      : 0.0f;
         const float dist_react = ClampF(
-            (dist <= 20.0f) ? (0.0015f * dist) : (0.03f + 0.004f * (dist - 20.0f)),
-            0.0f, 0.25f);
+            (dist <= 20.0f) ? (0.0015f * dist) : (0.03f + (tgt_is_human ? 0.0042f : 0.0040f) * (dist - 20.0f)),
+            0.0f, tgt_is_human ? 0.42f : 0.25f);
         const float base_react_raw = ClampF(skill.base_reaction_sec + react_jitter, 0.10f, 0.50f);
         const float turn_react_raw = skill.turn_react_scale * std::log2(1.0f + init_ang_3d / 0.08f);
         const bool assault_cqb_alert = (kind == WeaponKind::SMG || kind == WeaponKind::Shotgun) && (dist <= 18.0f);
 
         if (in_zone0) {
-            // Aim Batch C-1 (§3.2 #5): Zone 0 补入 30..70ms 最小人类视觉确认延迟；
-            // 完整保留 fast_acq_z0 * hot_alert * assault_cqb_alert * hot_combat_transfer 四因子战术乘算架构，
-            // 新增 >= 0.62x 连乘总折扣硬地板，并对齐人类生理反应地板 (<8m: 165..270ms, >=8m: 210..340ms)
-            st.notice_delay = LerpF(0.030f, 0.070f, rk);
-            const bool fast_acq_z0 = (dist <= 14.0f) || (dist > 20.0f && eff_target_spotted);
-            const float base_z0 = base_react_raw + dist_react + turn_react_raw * (fast_acq_z0 ? 0.65f : 1.0f);
-            if (same_recent_target) {
-                const bool cqb_re = (kind == WeaponKind::SMG || kind == WeaponKind::Shotgun || dist <= 18.0f);
-                const float re_floor = cqb_re ? LerpF(0.120f, 0.200f, rk) : LerpF(0.145f, 0.230f, rk);
-                const float re_cap   = cqb_re ? LerpF(0.155f, 0.240f, rk) : LerpF(0.180f, 0.270f, rk);
-                st.notice_delay   = 0.0f;
-                st.reaction_delay = ClampF(base_z0 * 0.72f, re_floor, re_cap);
+            if (tgt_is_human) {
+                st.notice_delay = LerpF(0.100f, 0.180f, rk) * tier_react_mult + dist_notice;
+                const bool fast_acq_z0 = (dist <= 14.0f);
+                const float base_z0 = base_react_raw + dist_react + turn_react_raw * (fast_acq_z0 ? 0.65f : 1.0f);
+                if (same_recent_target) {
+                    const bool cqb_re = (kind == WeaponKind::SMG || kind == WeaponKind::Shotgun || dist <= 18.0f);
+                    const float re_floor = (cqb_re ? LerpF(0.220f, 0.320f, rk) : LerpF(0.240f, 0.350f, rk)) * tier_react_mult;
+                    const float re_cap   = (cqb_re ? LerpF(0.280f, 0.380f, rk) : LerpF(0.310f, 0.420f, rk)) * tier_react_mult;
+                    st.notice_delay   = LerpF(0.090f, 0.160f, rk) * tier_react_mult + dist_notice * 0.50f;
+                    st.reaction_delay = std::max(ClampF(base_z0 * 0.82f, re_floor, re_cap) + dist_notice * 0.50f,
+                                                 st.notice_delay + 0.100f);
+                } else {
+                    float tac_mult = 1.0f;
+                    if (fast_acq_z0) tac_mult *= 0.88f;
+                    if (hot_alert) tac_mult *= 0.86f;
+                    if (lmg_bipod_active) tac_mult *= 0.88f;
+                    if (assault_cqb_alert) tac_mult *= hot_alert ? 0.86f : 0.90f;
+                    if (hot_combat_transfer && dist <= 20.0f) tac_mult *= 0.85f;
+                    tac_mult = std::max(tac_mult, 0.68f);
+                    st.reaction_delay = base_z0 * tac_mult;
+                    const float z0_floor = std::max(0.12f, ((dist < 8.0f)
+                                               ? LerpF(0.220f, 0.350f, rk)
+                                               : LerpF(0.260f, 0.420f, rk)) * tier_react_mult);
+                    st.reaction_delay = std::max(st.reaction_delay, std::max(z0_floor, st.notice_delay + 0.100f));
+                }
             } else {
-                float tac_mult = 1.0f;
-                if (fast_acq_z0) {
-                    tac_mult *= 0.88f;
+                // v2.1.2 原版 Bot vs Bot Zone 0
+                st.notice_delay = LerpF(0.030f, 0.070f, rk);
+                const bool fast_acq_z0 = (dist <= 14.0f) || (dist > 20.0f && eff_target_spotted);
+                const float base_z0 = base_react_raw + dist_react + turn_react_raw * (fast_acq_z0 ? 0.65f : 1.0f);
+                if (same_recent_target) {
+                    const bool cqb_re = (kind == WeaponKind::SMG || kind == WeaponKind::Shotgun || dist <= 18.0f);
+                    const float re_floor = cqb_re ? LerpF(0.155f, 0.240f, rk) : LerpF(0.185f, 0.285f, rk);
+                    const float re_cap   = cqb_re ? LerpF(0.210f, 0.300f, rk) : LerpF(0.245f, 0.350f, rk);
+                    st.notice_delay   = LerpF(0.055f, 0.110f, rk);
+                    st.reaction_delay = std::max(ClampF(base_z0 * 0.72f, re_floor, re_cap), st.notice_delay + 0.080f);
+                } else {
+                    float tac_mult = 1.0f;
+                    if (fast_acq_z0) tac_mult *= 0.85f;
+                    if (hot_alert) tac_mult *= 0.86f;
+                    if (lmg_bipod_active) tac_mult *= 0.88f;
+                    if (assault_cqb_alert) tac_mult *= hot_alert ? 0.86f : 0.90f;
+                    if (hot_combat_transfer && dist <= 20.0f) tac_mult *= 0.85f;
+                    tac_mult = std::max(tac_mult, 0.62f);
+                    st.reaction_delay = base_z0 * tac_mult;
+                    const float z0_floor = std::max(0.08f, ((dist < 8.0f)
+                                               ? LerpF(0.165f, 0.270f, rk)
+                                               : LerpF(0.210f, 0.340f, rk)) * tier_react_mult);
+                    st.reaction_delay = std::max(st.reaction_delay, std::max(z0_floor, st.notice_delay + 0.060f));
                 }
-                if (dist > 20.0f && eff_target_spotted) {
-                    tac_mult *= 0.94f;
-                }
-                if (hot_alert) {
-                    tac_mult *= 0.86f;
-                }
-                if (lmg_bipod_active) {
-                    tac_mult *= (eff_target_spotted && dist > 20.0f) ? 0.80f : 0.85f;
-                }
-                if (assault_cqb_alert) {
-                    tac_mult *= hot_alert ? 0.86f : 0.90f;
-                }
-                if (hot_combat_transfer && dist <= 20.0f) {
-                    tac_mult *= 0.85f;
-                }
-                tac_mult = std::max(tac_mult, 0.62f);
-                st.reaction_delay = base_z0 * tac_mult;
-
-                const float z0_floor = std::max(0.08f, ((dist < 8.0f)
-                                           ? LerpF(0.165f, 0.270f, rk)
-                                           : LerpF(0.210f, 0.340f, rk)) * tier_react_mult);
-                st.reaction_delay = std::max(st.reaction_delay, std::max(z0_floor, st.notice_delay + 0.060f));
             }
         } else if (in_zone1) {
-            // Zone 1: 近外周非预瞄区 (18°~50°)
             const float z1_frac = ClampF((init_ang_3d - 0.31f) / 0.56f, 0.0f, 1.0f);
-            st.notice_delay = (LerpF(0.11f, 0.21f, rk) + 0.06f * z1_frac) * tier_react_mult + t_ads;
+            st.notice_delay = (tgt_is_human ? (LerpF(0.160f, 0.280f, rk) + 0.06f * z1_frac) * tier_react_mult + dist_notice + t_ads
+                                            : (LerpF(0.11f, 0.21f, rk) + 0.06f * z1_frac) * tier_react_mult + t_ads);
             st.reaction_delay = base_react_raw + dist_react + turn_react_raw + t_ads;
-            float z1_floor = std::max(0.12f, LerpF(0.27f, 0.46f, rk) * tier_react_mult);
-            if (eff_target_spotted) {
-                st.reaction_delay *= 0.93f;
-                z1_floor = std::max(0.25f, z1_floor * 0.93f);
-            }
+            float z1_floor = std::max(tgt_is_human ? 0.16f : 0.12f,
+                                      (tgt_is_human ? LerpF(0.32f, 0.52f, rk) : LerpF(0.27f, 0.46f, rk)) * tier_react_mult);
             if (lmg_bipod_active && init_ang_3d > 0.73f) {
                 st.reaction_delay += 0.16f;
                 z1_floor += 0.16f;
             }
-            st.reaction_delay = std::max(st.reaction_delay, std::max(z1_floor, st.notice_delay + 0.06f));
+            st.reaction_delay = std::max(st.reaction_delay, std::max(z1_floor, st.notice_delay + (tgt_is_human ? 0.100f : 0.080f)));
         } else if (in_zone2) {
-            // Zone 2: 宽外周/镜外盲区 (50°~100°)
             const float z2_frac = ClampF((init_ang_3d - 0.87f) / 0.88f, 0.0f, 1.0f);
-            st.notice_delay = LerpF(0.17f, 0.29f, rk) + 0.06f * z2_frac + t_ads;
+            st.notice_delay = tgt_is_human
+                                  ? ((LerpF(0.220f, 0.360f, rk) + 0.06f * z2_frac) * tier_react_mult + dist_notice + t_ads)
+                                  : (LerpF(0.17f, 0.29f, rk) + 0.06f * z2_frac + t_ads);
             st.reaction_delay = base_react_raw + dist_react + turn_react_raw + t_ads;
-            float z2_floor = LerpF(0.36f, 0.60f, rk);
+            float z2_floor = tgt_is_human ? std::max(0.20f, LerpF(0.42f, 0.66f, rk) * tier_react_mult)
+                                          : LerpF(0.36f, 0.60f, rk);
             if (lmg_bipod_active && init_ang_3d > 0.73f) {
                 st.reaction_delay += 0.16f;
                 z2_floor += 0.16f;
             }
             if (recent_aggro_turn || dist <= 4.5f) {
-                st.notice_delay   *= 0.55f;
-                z2_floor          *= 0.78f;
-                st.reaction_delay *= 0.78f;
+                st.notice_delay   *= 0.65f;
+                z2_floor          *= 0.82f;
+                st.reaction_delay *= 0.82f;
             }
-            st.reaction_delay = std::max(st.reaction_delay, std::max(z2_floor, st.notice_delay + 0.06f));
+            st.reaction_delay = std::max(st.reaction_delay, std::max(z2_floor, st.notice_delay + (tgt_is_human ? 0.100f : 0.080f)));
         } else {
-            // Zone 3: 侧后/背身盲区 (>100°) —— 零 is_spotted 折扣
-            st.notice_delay = LerpF(0.23f, 0.38f, rk);
+            st.notice_delay = tgt_is_human
+                                  ? (LerpF(0.280f, 0.440f, rk) * tier_react_mult + dist_notice)
+                                  : LerpF(0.23f, 0.38f, rk);
             st.reaction_delay = base_react_raw + dist_react + turn_react_raw;
-            float z3_floor = LerpF(0.46f, 0.76f, rk);
+            float z3_floor = tgt_is_human ? std::max(0.24f, LerpF(0.52f, 0.80f, rk) * tier_react_mult)
+                                          : LerpF(0.46f, 0.76f, rk);
             if (lmg_bipod_active && init_ang_3d > 0.73f) {
                 st.reaction_delay += 0.16f;
                 z3_floor += 0.16f;
             }
             if (recent_aggro_turn || dist <= 6.0f) {
-                st.notice_delay   *= 0.72f;
-                z3_floor          *= 0.72f;
-                st.reaction_delay *= 0.72f;
+                st.notice_delay   *= 0.75f;
+                z3_floor          *= 0.78f;
+                st.reaction_delay *= 0.78f;
             }
-            st.reaction_delay = std::max(st.reaction_delay, std::max(z3_floor, st.notice_delay + 0.06f));
+            st.reaction_delay = std::max(st.reaction_delay, std::max(z3_floor, st.notice_delay + (tgt_is_human ? 0.100f : 0.080f)));
         }
 
         // Smoke Batch 2 (§8.1 对称出烟反应下限 + §4.2 Silhouette 辨识延迟):
-        // [经验参数: 出烟视觉捕获下限 0.24~0.38s，薄烟剪影附加 +0.14s; 边界失效场景: 强背光烟边可能比固定阈值更难看清]
+        // [经验参数: 出烟视觉捕获下限 0.24~0.38s，薄烟剪影附加 +0.22s; 边界失效场景: 强背光烟边可能比固定阈值更难看清]
         if (smoke_emerged_this_frame) {
             const float emerge_floor = LerpF(0.24f, 0.38f, rk);
             if (st.reaction_delay < emerge_floor) {
@@ -1797,10 +1818,10 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
             }
         }
         if (smoke_silhouette) {
-            st.reaction_delay += 0.14f;
+            st.reaction_delay += 0.22f;
         }
 
-        // 阶段 2A：受击反打切目标注入拟人转身反应下限（杜绝 0ms 机器人瞬转瞬锁目标）
+        // 阶段 2A：受击反打切目标注入拟人转身反应下限（杜绝 0ms 机器人瞬转瞬瞄头部）
         if (recent_aggro_turn) {
             const float aggro_floor = (assault_cqb_alert && hot_alert && in_zone0) ? 0.185f : 0.24f;
             if (st.reaction_delay < aggro_floor) {
@@ -1823,7 +1844,8 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
             st.acq_warmup_dur = base_warm_dur * 0.72f;
             st.acq_peak_mult  = LerpF(0.55f, 1.15f, rk);
             if (same_recent_target) {
-                st.acq_warmup_rem = 0.45f;
+                // [经验参数: 二次探头保留 65% 预热散布; 边界失效场景: 极近距压制时首两发散布偏散]
+                st.acq_warmup_rem = 0.65f;
             }
         } else if (in_zone1) {
             st.acq_warmup_dur = base_warm_dur;
@@ -1836,18 +1858,31 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
         st.reaction_elapsed = 0.0f;
         st.reaction_ready   = false;
     } else if (!smoke_occluded && reacquired_after_occlusion && st.reaction_ready) {
-        // S6-2 实机修补：正在交火中的同目标从 >0.20s 遮挡恢复时：
-        // - <=8m 贴脸不再把 reaction_ready 重置为 false（仅保留轻度预热散布），杜绝贴脸擦身/门框闪断哑火；
-        // - >8m 仍保留拟人复瞄延迟，但取消重复的 notice_delay 冻结转枪。
-        st.acq_warmup_rem = std::max(st.acq_warmup_rem, (dist <= 8.0f) ? 0.22f : 0.30f);
-        st.acq_warmup_dur = std::max(st.acq_warmup_dur, LerpF(0.24f, 0.48f, rk));
-        st.acq_peak_mult  = std::max(st.acq_peak_mult, LerpF(0.35f, 0.75f, rk));
-        if (dist > 8.0f) {
-            const bool cqb_re = (kind == WeaponKind::SMG || kind == WeaponKind::Shotgun || dist <= 16.0f);
-            st.notice_delay     = 0.0f;
-            st.reaction_delay   = cqb_re ? LerpF(0.110f, 0.185f, rk) : LerpF(0.135f, 0.220f, rk);
-            st.reaction_elapsed = 0.0f;
-            st.reaction_ready   = false;
+        // v2.1.3 方案A: 对真人目标 >2.5m 重露头强制 90~160ms 察觉 + 220~360ms 复瞄；Bot vs Bot 维持 v2.1.2 (>8.0m)
+        if (tgt_is_human) {
+            st.acq_warmup_rem = std::max(st.acq_warmup_rem, (dist <= 2.5f) ? 0.25f : 0.45f);
+            st.acq_warmup_dur = std::max(st.acq_warmup_dur, LerpF(0.28f, 0.52f, rk));
+            st.acq_peak_mult  = std::max(st.acq_peak_mult, LerpF(0.40f, 0.80f, rk));
+            if (dist > 2.5f) {
+                const bool cqb_re = (kind == WeaponKind::SMG || kind == WeaponKind::Shotgun || dist <= 16.0f);
+                st.notice_delay     = LerpF(0.090f, 0.160f, rk) * tier_react_mult;
+                const float re_d    = (cqb_re ? LerpF(0.220f, 0.320f, rk) : LerpF(0.250f, 0.360f, rk)) * tier_react_mult;
+                st.reaction_delay   = std::max(re_d, st.notice_delay + 0.100f);
+                st.reaction_elapsed = 0.0f;
+                st.reaction_ready   = false;
+            }
+        } else {
+            st.acq_warmup_rem = std::max(st.acq_warmup_rem, (dist <= 8.0f) ? 0.22f : 0.40f);
+            st.acq_warmup_dur = std::max(st.acq_warmup_dur, LerpF(0.24f, 0.48f, rk));
+            st.acq_peak_mult  = std::max(st.acq_peak_mult, LerpF(0.35f, 0.75f, rk));
+            if (dist > 8.0f) {
+                const bool cqb_re = (kind == WeaponKind::SMG || kind == WeaponKind::Shotgun || dist <= 16.0f);
+                st.notice_delay     = LerpF(0.045f, 0.090f, rk);
+                const float re_d    = cqb_re ? LerpF(0.150f, 0.235f, rk) : LerpF(0.180f, 0.275f, rk);
+                st.reaction_delay   = std::max(re_d, st.notice_delay + 0.060f);
+                st.reaction_elapsed = 0.0f;
+                st.reaction_ready   = false;
+            }
         }
     }
 
@@ -1901,21 +1936,21 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
         st.was_smoke_occluded = true;
         st.smoke_occluded_sec += dt;
         if (st.had_unsmoked_engagement) {
-            // [经验参数: 栓动/霰弹 0.0s, 步冲/副武器 0.60s, 机枪 1.00s(脚架+进烟前标红 1.50s);
-            //  边界失效场景: 极窄走廊目标进烟后原地站立不动时，0.6~1.5s 冻结锚点尾弹仍可能擦中]
+            // [经验参数: 栓动/霰弹 0.0s, 步冲/副武器 0.25s, 机枪 0.45s(脚架+进烟前标红 0.75s);
+            //  边界失效场景: 极窄走廊目标进烟后原地站立不动时，0.25~0.75s 冻结锚点尾弹仍可能擦中]
             switch (kind) {
                 case WeaponKind::Sniper:
                 case WeaponKind::Shotgun:
                     smoke_blind_tau_max = 0.0f;
                     break;
                 case WeaponKind::LMG:
-                    smoke_blind_tau_max = (effective_bipod && st.last_unsmoked_spotted) ? 1.50f : 1.00f;
+                    smoke_blind_tau_max = (effective_bipod && st.last_unsmoked_spotted) ? 0.75f : 0.45f;
                     break;
                 case WeaponKind::SMG:
                 case WeaponKind::SLR:
                 case WeaponKind::Sidearm:
                 default:
-                    smoke_blind_tau_max = 0.60f;
+                    smoke_blind_tau_max = 0.25f;
                     break;
             }
         }
@@ -1926,9 +1961,9 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
             !ops_smoke_push &&
             !assault_smoke_pushing;
         if (in_smoke_blind_window) {
-            // 随失视时长 tau 线性扩大盲压角散布: 2.0 deg (0.0349 rad) -> 7.5 deg (0.1309 rad)
+            // [经验参数: 随失视时长线性扩大盲压角散布 4.0 deg (0.0698 rad) -> 10.5 deg (0.1833 rad); 边界失效场景: <3m 极近距大散布仍可能擦中]
             const float blind_frac = ClampF(st.smoke_occluded_sec / std::max(smoke_blind_tau_max, 0.01f), 0.0f, 1.0f);
-            const float sigma_blind_add = 0.0349f + 0.0960f * blind_frac;
+            const float sigma_blind_add = 0.0698f + 0.1135f * blind_frac;
             const float phase_t = static_cast<float>(now_tick) * 0.37f + static_cast<float>(bot_idx) * 1.31f;
             err_yaw   += sigma_blind_add * std::sin(phase_t);
             err_pitch += (0.45f * sigma_blind_add) * std::cos(phase_t * 0.73f);
@@ -1939,9 +1974,9 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
     } else {
         st.smoke_occluded_sec = 0.0f;
         if (smoke_silhouette) {
-            // [经验参数: 薄烟/近身剪影角误差乘子 1.35x; 边界失效场景: <2m 贴脸大目标轮廓占满准星时 1.35x 散布体感微弱]
-            err_yaw   *= 1.35f;
-            err_pitch *= 1.35f;
+            // [经验参数: 薄烟/近身剪影角误差乘子 1.85x; 边界失效场景: <2m 贴脸大目标轮廓占满准星时 1.85x 散布体感微弱]
+            err_yaw   *= 1.85f;
+            err_pitch *= 1.85f;
         }
     }
 
@@ -2017,19 +2052,26 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
                                      : std::max(skill.aim_smooth_tau, 0.025f);
     const float alpha  = 1.0f - std::exp(-dt / eff_smooth_tau);
     // Wave 2A (专题 A-补充): 阶段 3A 余光察觉冻结期不转枪；阶段 3B 对 >10m 非 CQB 侧角转火取消提速恢复自然手臂转速
+    // v2.1.3: 未完成反应确认 (!reaction_ready) 的抬枪拉瞄阶段限速至 0.60x（<=12m 贴脸保持 0.75x），避免机械瞬间甩枪同时不致过度拖慢仰攻
     const bool in_notice_freeze = (!in_grace) && (st.notice_delay > 0.0f) && (st.reaction_elapsed < st.notice_delay);
     const bool non_cqb_side_turn = (dist > 10.0f && !is_cqb_gun && st.last_init_ang > 0.35f);
-    const float turn_boost = (std::fabs(dy) > 2.10f)
-                                 ? 0.85f
-                                 : ((dist <= 18.0f)
-                                        ? (is_cqb_gun ? 1.25f : (non_cqb_side_turn ? 1.0f : 1.18f))
-                                        : (is_cqb_gun ? 1.10f : 1.0f));
+    // v2.1.3 方案A: 仅对真人目标启用未反应前抬枪限速 (0.60x / 0.75x)，Bot vs Bot 保持 v2.1.2 原版转速
+    const float pre_react_turn_scale =
+        (tgt_is_human && !in_grace && !st.reaction_ready) ? ((dist <= 12.0f) ? 0.75f : 0.60f) : 1.0f;
+    const float pre_react_alpha_scale =
+        (tgt_is_human && !in_grace && !st.reaction_ready) ? ((dist <= 12.0f) ? 0.80f : 0.70f) : 1.0f;
+    const float turn_boost = ((std::fabs(dy) > 2.10f)
+                                  ? 0.85f
+                                  : ((dist <= 18.0f)
+                                         ? (is_cqb_gun ? 1.25f : (non_cqb_side_turn ? 1.0f : 1.18f))
+                                         : (is_cqb_gun ? 1.10f : 1.0f))) * pre_react_turn_scale;
+    const float eff_alpha = alpha * pre_react_alpha_scale;
     const float max_dy = skill.max_turn_rad_s * turn_boost * dt;
     const float max_dp = skill.max_turn_rad_s * turn_boost * 0.75f * dt;
 
     if (!in_notice_freeze) {
-        st.out_yaw   = Wrap2Pi(st.out_yaw + ClampF(dy * alpha, -max_dy, max_dy));
-        st.out_pitch = ClampF(st.out_pitch + ClampF(dp * alpha, -max_dp, max_dp), -1.40f, 1.40f);
+        st.out_yaw   = Wrap2Pi(st.out_yaw + ClampF(dy * eff_alpha, -max_dy, max_dy));
+        st.out_pitch = ClampF(st.out_pitch + ClampF(dp * eff_alpha, -max_dp, max_dp), -1.40f, 1.40f);
     }
 
     // Aim Batch C-1 (§3.2 #4): 水平向统一对带噪目标角 want_yaw 判齐（废除绕过 err_yaw 的 psi_ideal 捷径），
@@ -2120,6 +2162,10 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
                                  (!reloading) && (ctx->move_active != 0U) &&
                                  ((!in_effective_range && dist > 25.0f) ||
                                   (smoke_occluded && dist > 10.0f));
+    // v2.1.3: 行动撤退期仍在旧扇区的守军（[经验参数: 14m 近战自卫界线, 边界失效场景: 15-20m 窄口堵车追击时少还击1-2枪优先撤退]）
+    // >14m 且底座给有效撤退路径时全速收镜撤往新扇区；<=14m 贴脸遭遇允许边退边还击
+    const bool ops_retreat_sprint_gate =
+        ops_retreating_def && (!reloading) && (ctx->move_active != 0U) && (dist > 14.0f);
     // GX (合入红队 P0-4): 提前计算 cap_pressure_active 供专题 E.1 与停跑压缩共享
     const bool cap_pressure_active = urgent_cap_push && ((shared.phase1_flags & kPhase1FlagCapturePressure) != 0U);
     // 手术 2 + Wave 2A (专题 E.1): 开阔暴露地冲点突击(>24m)/医疗(>30m)与非架枪支援(>38m, 72t/120t 交错短窗)收镜蛇形前压
@@ -2134,12 +2180,12 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
                                   (ops_bot_cls == 1 && dist > 30.0f))) ||
                                 support_open_push_win);
     bool suppress_open_rush = false;
-    if (!ops_push_mobile && !ops_sprint_gate && st.in_open_exposed && dist > 28.0f && !smoke_push_advance && (over_sweet_dist || stalemate_advancing)) {
+    if (!ops_push_mobile && !ops_sprint_gate && !ops_retreat_sprint_gate && st.in_open_exposed && dist > 28.0f && !smoke_push_advance && (over_sweet_dist || stalemate_advancing)) {
         suppress_open_rush = true;
         ++shared.open_rush_suppressed;
     }
     const bool assault_rush_close = ((dist > 10.0f) || (smoke_push_advance && dist > kSmokeHardChordM)) &&
-                                    (ops_sprint_gate || ops_open_rush ||
+                                    (ops_sprint_gate || ops_open_rush || ops_retreat_sprint_gate ||
                                      ((!reloading) && (ctx->move_active != 0U) &&
                                       (!suppress_open_rush || !in_effective_range) &&
                                       (over_sweet_dist || stalemate_advancing || smoke_push_advance)));
@@ -2152,11 +2198,16 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
     const bool is_sniper_cqb_hipfire = (kind == WeaponKind::Sniper) && (dist <= 5.5f);
     const float ads_yaw_gate = (st.ads_hold_sec > 0.0f)
                                    ? 0.52f
-                                   : ((!in_notice_freeze && !st.reaction_ready) ? 0.45f : 0.35f);
+                                   : ((!in_notice_freeze && !st.reaction_ready) ? 0.35f : 0.35f);
+    // 狙击手自带 0.40s req_ads_sec 与稳镜门控，豁免 far_pre_react_ads_hold；且方案A仅对真人目标生效
+    const bool far_pre_react_ads_hold =
+        (tgt_is_human && !in_grace && !st.reaction_ready && (kind != WeaponKind::Sniper) && dist > 25.0f &&
+         st.reaction_elapsed < (st.notice_delay + 0.50f * std::max(0.0f, st.reaction_delay - st.notice_delay)));
     const bool smoke_block_ads =
         (smoke_silhouette && self_eye_in_smoke) ||
         (smoke_occluded && (!in_smoke_blind_window || st.smoke_occluded_sec > 0.25f || st.self_speed > 0.5f));
-    const bool ads_aim_ready = (!in_notice_freeze) && in_effective_range && (rem_dy <= ads_yaw_gate) &&
+    const bool ads_aim_ready = (!in_notice_freeze) && (!far_pre_react_ads_hold) &&
+                               in_effective_range && (rem_dy <= ads_yaw_gate) &&
                                (!smoke_occluded || in_smoke_blind_window);
     const bool ads_hard_block = reloading || assault_rush_close || st.gas_mask_active || (ctx->clip <= 0) ||
                                 smoke_block_ads ||
@@ -2226,7 +2277,7 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
         st.stop_cycle_elapsed = 0.0f;
         move_scale            = (ctx->move_active != 0U) ? (fast_transit_on ? 0.95f : 0.75f) : 0.0f;
         settle_ready          = false;
-    } else if ((!flank_mobile_exempt || ops_leapfrog_halting) && !ops_push_mobile &&
+    } else if ((!flank_mobile_exempt || ops_leapfrog_halting) && !ops_push_mobile && !ops_retreating_def &&
                !(smoke_occluded && !in_smoke_blind_window) &&
                dist >= sp.stop_dist && sp.max_stop_sec > 0.0f) {
         if (!st.in_breather_move) {
@@ -2277,7 +2328,7 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
         } else if (flank_mobile_exempt && dist >= sp.stop_dist) {
             eff_scale = 0.50f; // 25% 侧翼小队保持缓步侧翼流动
         }
-        if (ops_push_mobile && dist <= 18.0f) {
+        if ((ops_push_mobile && dist <= 18.0f) || ops_retreating_def) {
             eff_scale = std::max(eff_scale, 0.85f);
         }
         move_scale            = (ctx->move_active != 0U) ? eff_scale : 0.0f;
@@ -2296,7 +2347,7 @@ int32_t VuCombatEngine::OnCombat(CombatContext* ctx,
             out_fwd    = 1.0f;
             out_strafe = 0.0f;
         }
-        // 开阔暴露区超绝对射程借掩体航线推进时（如霰弹 >32m / SMG >58m 且无烟），叠加周期蛇形微闪避狙击瞬锁目标（保持 out_fwd=0.97f 不断疾跑）
+        // 开阔暴露区超绝对射程借掩体航线推进时（如霰弹 >32m / SMG >58m 且无烟），叠加周期蛇形微闪避狙击瞬瞄头部（保持 out_fwd=0.97f 不断疾跑）
         if (st.in_open_exposed && !smoke_push_advance && out_fwd > 0.5f) {
             const float weave_sgn = (((now_tick / 32ULL + static_cast<uint64_t>(bot_idx)) & 1ULL) != 0ULL) ? 1.0f : -1.0f;
             out_fwd    = 0.97f;

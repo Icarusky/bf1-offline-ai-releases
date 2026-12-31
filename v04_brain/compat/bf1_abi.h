@@ -63,35 +63,35 @@ constexpr uint32_t MAX_P1_BOT_ROSTER       = 255U;
 constexpr uint64_t PLAYER_SUPPLY_LOCK_TICKS= 0x1E1ULL;
 
 // ============================================================================
-// BF1 本体 (bf1.exe) 实锤虚表、函数与结构体偏移
+// BF1 本体 (bf1_server.exe) 实锤虚表、函数与结构体偏移
 // ============================================================================
-constexpr uintptr_t OFF_BF1_SOLDIER_VTABLE   = 0x2C6C608ULL; // bf1.exe 实锤 (0x1800B356B)
-constexpr uintptr_t OFF_BF1_SOLDIER_VT_OLD   = 0x2C6F538ULL; // 旧 bf1.exe 兜底
-constexpr uintptr_t OFF_BF1_WEAPONS_COMP_VT  = 0x2C69858ULL; // bf1.exe 实锤 (0x1800B3481)
-constexpr uintptr_t OFF_BF1_CSW_VTABLE       = 0x2C6E6B8ULL; // bf1.exe 实锤 (0x1800B34B0)
-constexpr uintptr_t OFF_BF1_SPOTTING_COMP_VT = 0x2CB9E58ULL; // bf1.exe 活进程 46/46 + 1.0s 倒计时实锤
-constexpr uintptr_t OFF_BF1_BIPOD_VTABLE     = 0x2CC19B0ULL; // bf1.exe 实锤 (0x1801065CD)
+constexpr uintptr_t OFF_BF1_SOLDIER_VTABLE   = 0x2C6C608ULL; // bf1_server.exe 实锤 (0x1800B356B)
+constexpr uintptr_t OFF_BF1_SOLDIER_VT_OLD   = 0x2C6F538ULL; // 旧 BF1OFFLINE.exe 兜底
+constexpr uintptr_t OFF_BF1_WEAPONS_COMP_VT  = 0x2C69858ULL; // bf1_server.exe 实锤 (0x1800B3481)
+constexpr uintptr_t OFF_BF1_CSW_VTABLE       = 0x2C6E6B8ULL; // bf1_server.exe 实锤 (0x1800B34B0)
+constexpr uintptr_t OFF_BF1_SPOTTING_COMP_VT = 0x2CB9E58ULL; // bf1_server.exe 活进程 46/46 + 1.0s 倒计时实锤
+constexpr uintptr_t OFF_BF1_BIPOD_VTABLE     = 0x2CC19B0ULL; // bf1_server.exe 实锤 (0x1801065CD)
 constexpr uintptr_t OFF_BF1_BIPOD_TYPE_INFO  = 0x2CC19B0ULL;
-constexpr uintptr_t OFF_BF1_WF_VTABLE        = 0x2DFBCC8ULL; // bf1.exe 110/110 实锤
-constexpr uintptr_t OFF_BF1_WF_VTABLE_LEGACY = 0x2DFE890ULL; // legacy bf1.exe
-constexpr uintptr_t OFF_BF1_GAME_CONTEXT_PTR = 0x39C62E0ULL; // bf1.exe 实锤 (0x18009DBFC)
-constexpr uintptr_t OFF_BF1_LOCAL_PLAYER_MGR = 0x39C62E8ULL; // bf1.exe 实锤 (0x1800BC83D)
-constexpr uintptr_t OFF_BF1_SWITCH_MSG_VTABLE= 0x2B41910ULL; // bf1.exe 实锤 (0x18009DBDB)
-constexpr uintptr_t OFF_BF1_FN_INPUT_BOOL1   = 0x0CD69A0ULL; // bf1.exe 实锤 (0x1800F2D40)
-constexpr uintptr_t OFF_BF1_FN_INPUT_BOOL2   = 0x0CDBE30ULL; // bf1.exe 实锤 (0x1800F2D67)
+constexpr uintptr_t OFF_BF1_WF_VTABLE        = 0x2DFBCC8ULL; // bf1_server.exe 110/110 实锤
+constexpr uintptr_t OFF_BF1_WF_VTABLE_LEGACY = 0x2DFE890ULL; // legacy BF1OFFLINE.exe
+constexpr uintptr_t OFF_BF1_GAME_CONTEXT_PTR = 0x39C62E0ULL; // bf1_server.exe 实锤 (0x18009DBFC)
+constexpr uintptr_t OFF_BF1_LOCAL_PLAYER_MGR = 0x39C62E8ULL; // bf1_server.exe 实锤 (0x1800BC83D)
+constexpr uintptr_t OFF_BF1_SWITCH_MSG_VTABLE= 0x2B41910ULL; // bf1_server.exe 实锤 (0x18009DBDB)
+constexpr uintptr_t OFF_BF1_FN_INPUT_BOOL1   = 0x0CD69A0ULL; // bf1_server.exe 实锤 (0x1800F2D40)
+constexpr uintptr_t OFF_BF1_FN_INPUT_BOOL2   = 0x0CDBE30ULL; // bf1_server.exe 实锤 (0x1800F2D67)
 constexpr uintptr_t OFF_BF1_FN_SET_CONCEPT_A = 0x0CDC080ULL; // EntryInputState::SetAnalogConcept (0x18019A5C3)
 constexpr uintptr_t OFF_BF1_FN_SET_CONCEPT_D = 0x0CDBE30ULL; // EntryInputState::SetDigitalConcept (0x18019A65A)
 constexpr uintptr_t OFF_BF1_FN_GET_CUR_WEAP  = 0x1386300ULL; // WeaponsComp::GetCurrentWeapon (0x1800B3491)
 
-// 尚未在 bf1.exe 中单独核实的高级引擎函数（置 0ULL，调用端均带 !=0 护栏）
-constexpr uintptr_t OFF_BF1_SERVER_PLAYER_MGR      = 0x03A06CF0ULL; // bf1.exe 实锤 (0x18009DE8F)
-constexpr uintptr_t OFF_BF1_SERVER_PLAYER_VTABLE   = 0x02B49810ULL; // bf1.exe 活进程实锤
+// 尚未在 bf1_server.exe 中单独核实的高级引擎函数（置 0ULL，调用端均带 !=0 护栏）
+constexpr uintptr_t OFF_BF1_SERVER_PLAYER_MGR      = 0x03A06CF0ULL; // bf1_server.exe 实锤 (0x18009DE8F)
+constexpr uintptr_t OFF_BF1_SERVER_PLAYER_VTABLE   = 0x02B49810ULL; // bf1_server.exe 活进程实锤
 constexpr uintptr_t OFF_BF1_FN_GET_LOCAL_PLAYER    = 0ULL;
-constexpr uintptr_t OFF_BF1_FN_SET_PLAYER_TEAM     = 0x01580730ULL; // bf1.exe 实锤 (0x18009DE83)
-constexpr uintptr_t OFF_BF1_FN_SET_PLAYER_SQUAD    = 0x01580600ULL; // bf1.exe 实锤 (0x18009E0AE)
-constexpr uintptr_t OFF_BF1_FN_CLIENT_SET_TEAM_ID  = 0x00D56200ULL; // bf1.exe 实锤 (0x1415808BC)
-constexpr uintptr_t OFF_BF1_FN_ENTER_VEHICLE       = 0x00D48D60ULL; // bf1.exe 实锤 (0x18014AD7B): bool(ServerPlayer*, Vehicle*, uint32_t seat)
-constexpr uintptr_t OFF_BF1_FN_EXIT_VEHICLE        = 0x00D4E140ULL; // bf1.exe 实锤 (0x18014AE4F): bool(ServerPlayer*, uint32_t zero, uint8_t force)
+constexpr uintptr_t OFF_BF1_FN_SET_PLAYER_TEAM     = 0x01580730ULL; // bf1_server.exe 实锤 (0x18009DE83)
+constexpr uintptr_t OFF_BF1_FN_SET_PLAYER_SQUAD    = 0x01580600ULL; // bf1_server.exe 实锤 (0x18009E0AE)
+constexpr uintptr_t OFF_BF1_FN_CLIENT_SET_TEAM_ID  = 0x00D56200ULL; // bf1_server.exe 实锤 (0x1415808BC)
+constexpr uintptr_t OFF_BF1_FN_ENTER_VEHICLE       = 0x00D48D60ULL; // bf1_server.exe 实锤 (0x18014AD7B): bool(ServerPlayer*, Vehicle*, uint32_t seat)
+constexpr uintptr_t OFF_BF1_FN_EXIT_VEHICLE        = 0x00D4E140ULL; // bf1_server.exe 实锤 (0x18014AE4F): bool(ServerPlayer*, uint32_t zero, uint8_t force)
 constexpr uintptr_t OFF_BF1_FN_NATIVE_ACTIVE_SPOT  = 0ULL;
 constexpr uintptr_t OFF_BF1_FN_NATIVE_SPOT_BODY    = 0ULL;
 constexpr uintptr_t OFF_BF1_FN_QUERY_COMPONENT     = 0ULL;
@@ -100,13 +100,13 @@ constexpr uintptr_t OFF_BF1_FN_VEH_GET_HEALTH      = 0ULL;
 constexpr uintptr_t OFF_BF1_FN_VEH_GET_HEALTH_BODY = 0ULL;
 constexpr uintptr_t OFF_BF1_SPOTTING_TYPEINFO_PTR  = 0ULL;
 constexpr uintptr_t OFF_BF1_SPOTTING_TYPEINFO_VAL  = 0ULL;
-constexpr uintptr_t OFF_BF1_FN_WEAPON_READY        = 0x1AE2430ULL; // bf1.exe 实锤 (0x1800F6155)
-constexpr uintptr_t OFF_BF1_FN_SET_ZOOM_LEVEL      = 0x14279F0ULL; // bf1.exe 实锤
-constexpr uintptr_t OFF_BF1_FN_SET_PREF_ZOOM       = 0x1427A00ULL; // bf1.exe 实锤
-constexpr uintptr_t OFF_BF1_FN_OPEN_DOOR_POS       = 0x1609E20ULL; // bf1.exe 实锤 (0x1800BD82C)
-constexpr uintptr_t OFF_BF1_FN_OPEN_DOOR_NEG       = 0x160A880ULL; // bf1.exe 实锤 (0x1800BD831)
-constexpr uint32_t  OFF_BF1_SQUAD_OFF_VAR          = 0x0347F988U; // bf1.exe 实锤 (0x180099DB0)
-constexpr uint32_t  OFF_BF1_ENTRY_SUB_OFF_VAR      = 0x34A5320U; // bf1.exe 实锤 (0x18019A938, 实测=0x110)
+constexpr uintptr_t OFF_BF1_FN_WEAPON_READY        = 0x1AE2430ULL; // bf1_server.exe 实锤 (0x1800F6155)
+constexpr uintptr_t OFF_BF1_FN_SET_ZOOM_LEVEL      = 0x14279F0ULL; // bf1_server.exe 实锤
+constexpr uintptr_t OFF_BF1_FN_SET_PREF_ZOOM       = 0x1427A00ULL; // bf1_server.exe 实锤
+constexpr uintptr_t OFF_BF1_FN_OPEN_DOOR_POS       = 0x1609E20ULL; // bf1_server.exe 实锤 (0x1800BD82C)
+constexpr uintptr_t OFF_BF1_FN_OPEN_DOOR_NEG       = 0x160A880ULL; // bf1_server.exe 实锤 (0x1800BD831)
+constexpr uint32_t  OFF_BF1_SQUAD_OFF_VAR          = 0x0347F988U; // bf1_server.exe 实锤 (0x180099DB0)
+constexpr uint32_t  OFF_BF1_ENTRY_SUB_OFF_VAR      = 0x34A5320U; // bf1_server.exe 实锤 (0x18019A938, 实测=0x110)
 
 // Wave 3 (Hook P): Frostbite 步兵复活实体枚举、变换矩阵与三步部署提交偏移 (w3_selectspawn_tail_evidence.txt 实锤)
 constexpr uintptr_t OFF_BF1_ALT_SPAWN_TYPEINFO     = 0x03E317D0ULL; // 0x1801ed374 AlternativeSpawnEntity TypeInfo*
@@ -142,7 +142,7 @@ constexpr uint32_t OFF_CP_UID                = 0x38U;
 constexpr uint32_t OFF_CP_TEAM               = 0x1C34U;
 constexpr uint32_t OFF_CP_SLOT_ID            = 0x1D08U;
 constexpr uint32_t OFF_CP_SOLDIER            = 0x1D18U;
-constexpr uint32_t OFF_CP_ENTRY_ID           = 0x1D30U; // bf1.exe 实锤 (0x18014AD8B): 当前载具座位号
+constexpr uint32_t OFF_CP_ENTRY_ID           = 0x1D30U; // bf1_server.exe 实锤 (0x18014AD8B): 当前载具座位号
 constexpr uint32_t OFF_CP_SOLDIER_LIVE       = 0x1D38U; // 载具内为 attached VehicleEntity*
 constexpr uint32_t OFF_CP_ATTACHED_CTRL      = 0x1D58U;
 constexpr uint32_t OFF_VEH_ENTRY_BEGIN       = 0x1C0U;  // VehicleEntity 座位组件数组 begin (ServerEntryComponent**)
@@ -164,8 +164,8 @@ constexpr uint32_t OFF_WCOMP_VEC_END         = 0x7C8U;
 constexpr uint32_t OFF_CSW_CLIENT_WEAPON     = 0x288U;
 constexpr uint32_t OFF_CW_WEAPON_FIRING      = 0x2F0U;
 constexpr uint32_t OFF_WF_FIRING_DATA        = 0x130U;
-constexpr uint32_t OFF_WF_CLIP               = 0x220U; // bf1.exe 活进程 5/5 实锤
-constexpr uint32_t OFF_WF_RESERVE            = 0x224U; // bf1.exe 活进程 5/5 实锤
+constexpr uint32_t OFF_WF_CLIP               = 0x220U; // bf1_server.exe 活进程 5/5 实锤
+constexpr uint32_t OFF_WF_RESERVE            = 0x224U; // bf1_server.exe 活进程 5/5 实锤
 constexpr uint32_t OFF_WFD_FIRING_FUNC_DATA  = 0x10U;
 constexpr uint32_t OFF_FFD_INITIAL_SPEED     = 0xA0U;
 constexpr uint32_t OFF_FFD_PROJ_DATA         = 0xE0U;

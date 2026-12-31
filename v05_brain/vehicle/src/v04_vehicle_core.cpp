@@ -2004,6 +2004,33 @@ static TurretArcLimits ResolveTurretArcLimitsLive(uintptr_t veh_entity, uintptr_
     return lim;
 }
 
+int32_t V04VehCore::ShouldAllowStationaryWeapon(int32_t kind) const {
+    if (state_.enable == 0) {
+        return 1;
+    }
+    const uint32_t flg = state_.flags;
+    if (kind == 1) {
+        if ((flg & (V04_VEH_FLAG_DISABLE_STATIONARY_AA | V04_VEH_FLAG_DISABLE_STATIONARY_ALL)) != 0u) {
+            return 0;
+        }
+    } else if (kind == 2) {
+        if ((flg & V04_VEH_FLAG_DISABLE_STATIONARY_ALL) != 0u) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int32_t SehShouldAllowStationaryWeapon(int32_t kind) {
+    auto& core = GetV04VehCore();
+    __try {
+        return core.ShouldAllowStationaryWeapon(kind);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ++core.State().seh_exceptions;
+        return 1;
+    }
+}
+
 static void SehClampTurretArc(uintptr_t /*veh_entity*/, uintptr_t turret_comp,
                               float* inout_yaw, float* /*inout_pitch*/,
                               int32_t bot_idx, uint64_t game_tick) {
@@ -2104,6 +2131,11 @@ V04_VEH_API void V04Veh_ClampTurretArc(uintptr_t veh_entity, uintptr_t turret_co
                                        int32_t bot_idx, uint64_t game_tick) {
     v04_veh::ActiveCallGuard g(&v04_veh::GetV04VehCore().State().active_calls);
     v04_veh::SehClampTurretArc(veh_entity, turret_comp, inout_yaw, inout_pitch, bot_idx, game_tick);
+}
+
+V04_VEH_API int32_t V04Veh_ShouldAllowStationaryWeapon(int32_t kind) {
+    v04_veh::ActiveCallGuard g(&v04_veh::GetV04VehCore().State().active_calls);
+    return v04_veh::SehShouldAllowStationaryWeapon(kind);
 }
 
 #ifdef V04_VEH_BUILD_DLL

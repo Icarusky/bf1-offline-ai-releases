@@ -80,7 +80,7 @@ private:
     TargetCooldownSlot targets_[MAX_TARGET_SLOTS]{};
 };
 
-// 实机原生自动 Q 人运行时（7 项只读签名校验 + SEH 护栏，绝不修改 bf1.exe 内存）
+// 实机原生自动 Q 人运行时（7 项只读签名校验 + SEH 护栏，绝不修改 BF1OFFLINE.exe 内存）
 class AutoSpotSystem {
 public:
     void Reset() noexcept;

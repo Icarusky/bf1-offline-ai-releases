@@ -64,7 +64,7 @@ constexpr uint32_t MAX_P1_BOT_ROSTER       = 255U;
 constexpr uint64_t PLAYER_SUPPLY_LOCK_TICKS= 0x1E1ULL;
 
 // ============================================================================
-// BF1 本体 (bf1.exe, SHA-256 9191665B...2CEE3373 0字节变化) 实锤虚表、函数与结构体偏移
+// BF1 本体 (bf1_server.exe, SHA-256 9191665B...2CEE3373 0字节变化) 实锤虚表、函数与结构体偏移
 // ============================================================================
 constexpr uintptr_t OFF_BF1_SOLDIER_VTABLE   = 0x2C6C608ULL;
 constexpr uintptr_t OFF_BF1_SOLDIER_VT_OLD   = 0x2C6F538ULL;

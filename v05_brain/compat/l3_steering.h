@@ -72,7 +72,8 @@ public:
                    uint64_t bot_spawn_tick = 0ULL,
                    bool hold_prone_stance = false,
                    bool combat_shot_blocked = false,
-                   bool ops_push_into_zone = false) noexcept;
+                   bool ops_push_into_zone = false,
+                   bool ops_retreating_def = false) noexcept;
 
 private:
     struct StuckState {

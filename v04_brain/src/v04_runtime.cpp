@@ -972,7 +972,7 @@ bool LiveBf1Runtime::IsNativeBipodSupported(int32_t bot_idx, uintptr_t /*weapon_
     if (SehCallGetBipod(base_ + RVA_V04_FN_GET_BIPOD_STATE, bot_idx, soldier, &state) && state >= 0) {
         return state > 0;
     }
-    // 2. 兜底使用 bf1.exe 反射链: soldier -> vt==0x2C6C608 -> *(soldier+0x538)-0x58 -> +0x70 == 1
+    // 2. 兜底使用 bf1_server.exe 反射链: soldier -> vt==0x2C6C608 -> *(soldier+0x538)-0x58 -> +0x70 == 1
     const uintptr_t bf1_base = GetBf1ExeBase();
     if (!IsValidUserPtr(bf1_base)) return false;
     if (SafeReadPtr64(soldier) != bf1_base + OFF_BF1_SOLDIER_VTABLE) return false;
@@ -1515,6 +1515,12 @@ bool LiveBf1Runtime::ReadOpsSectorInfo(OpsSectorInfo& out) const noexcept {
     out.curr_poly_count = curr_cnt;
     out.prev_poly_count = prev_cnt;
 
+    uint8_t mgr_retreat_raw = 0U;
+    if (SehReadRawU8(static_cast<uintptr_t>(mgr) + OFF_OPSMGR_RETREAT_ACTIVE, &mgr_retreat_raw) &&
+        mgr_retreat_raw != 0U) {
+        out.retreat_active = true;
+    }
+
     const uintptr_t fn_retreat = base_ + RVA_V04_FN_GET_RETREAT_SLOT;
     if (IsValidUserPtr(fn_retreat)) {
         const int32_t bot_cnt = GetBotCount();
@@ -1708,7 +1714,7 @@ int32_t V04ReadPlayerSquadId(uintptr_t dinput8_base, uintptr_t client_player, in
             sq >= 1 && sq <= 32) {
             return sq;
         }
-        // 兜底：按 bf1.exe 实锤偏移链 [bf1_exe + 0x0347F988] + 0x34 读取
+        // 兜底：按 bf1_server.exe 实锤偏移链 [bf1_exe + 0x0347F988] + 0x34 读取
         const uintptr_t bf1_base = ResolveBf1ExeBaseViaV04(dinput8_base);
         if (IsValidUserPtr(bf1_base)) {
             const uint32_t squad_off = static_cast<uint32_t>(
@@ -2043,7 +2049,7 @@ uint32_t V04SpawnRuntime::ReadGeneration() const noexcept {
 
 // Smoke Batch 3: 100% 纯只读 SEH 提取无伤害/无毒气压制的世界烟幕/非杀伤 AoE 区域快照。
 // 逆向真值说明 (reports/HC-t3-upgrade-plan.md:14, 268-270): DINPUT8.dll + 0x0010B740 (RefreshDotSnap)
-// 仅观测 ServerDamageOverTimeEntity (DotSnapshot @ 0x07929220)，且 bf1.exe 尚无已实锤的 SmokeEntity TypeInfo* RVA；
+// 仅观测 ServerDamageOverTimeEntity (DotSnapshot @ 0x07929220)，且 bf1_server.exe 尚无已实锤的 SmokeEntity TypeInfo* RVA；
 // 严守 AGENTS.md 引擎真值红线，绝不传入未经实锤的 TypeInfo* 魔数调用 OFF_BF1_FN_ITER_INIT，仅提取已验证零伤害 AoE 条目。
 int32_t V04ReadWorldSmokeEntities(uintptr_t dinput8_base,
                                   WorldSmokeEntitySnap* out_arr,

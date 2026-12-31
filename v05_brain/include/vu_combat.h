@@ -250,7 +250,8 @@ public:
                      bool target_dir_hot_death_zone = false,
                      bool ops_push_into_zone = false,
                      bool ops_sprint_approach = false,
-                     bool ops_smoke_push = false) noexcept;
+                     bool ops_smoke_push = false,
+                     bool ops_retreating_def = false) noexcept;
 
     bool IsInActiveCombat(int32_t bot_idx, uint64_t now_tick) const noexcept;
     bool IsStoppingThisTick(int32_t bot_idx, uint64_t now_tick) const noexcept;

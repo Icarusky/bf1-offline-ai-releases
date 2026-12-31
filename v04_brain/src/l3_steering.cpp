@@ -392,7 +392,8 @@ void L3Steering::OnBotMove(int32_t bot_idx,
                            uint64_t bot_spawn_tick,
                            bool hold_prone_stance,
                            bool combat_shot_blocked,
-                           bool ops_push_into_zone) noexcept {
+                           bool ops_push_into_zone,
+                           bool ops_retreating_def) noexcept {
     // P1-1 硬护栏：无论 enable/visible/door/alive 状态如何，上帧按下的 Jump 必须第一时间清 0
     ReleaseJumpIfHeld(bot_idx, rt);
 
@@ -434,8 +435,12 @@ void L3Steering::OnBotMove(int32_t bot_idx,
 
     // Phase 2A (红队 P0-5) + S3-0: 远距挨阴枪受击强制进掩体独立通道
     // S3-0: 贴脸 (<16m) 立即中止交还正面反击；非疾跑态绝不硬清 Hook E 开火与瞄准角，允许边还击边滑入掩体！
-    if (ops_push_into_zone) {
+    // v2.1.3: 行动撤退守军禁被强制拉回旧扇区局部掩体
+    if (ops_push_into_zone || ops_retreating_def) {
         st.forced_cover_bound = false;
+        if (ops_retreating_def) {
+            st.cover_bounding = false;
+        }
     }
     if (st.forced_cover_bound) {
         const float d_fc = Dist2D(self.pos, st.forced_cover_target);
@@ -574,7 +579,7 @@ void L3Steering::OnBotMove(int32_t bot_idx,
         const bool injured_need_cover = (self_hp_now > 0.0f && self_hp_now < 65.0f);
         const bool assault_cover_ok = (self.bot_class == 0) && (threat_dist >= 20.0f) && injured_need_cover;
         const bool class_cover_ok   = ((self.bot_class != 0) && injured_need_cover) || assault_cover_ok;
-        if (visible != 0 && has_threat && door_or_vault_active == 0 && !hold_prone_stance && !ops_push_into_zone) {
+        if (visible != 0 && has_threat && door_or_vault_active == 0 && !hold_prone_stance && !ops_push_into_zone && !ops_retreating_def) {
             if (st.cover_bounding) {
                 const float d_cov = Dist2D(self.pos, st.cover_target);
                 const bool expired = (now_tick >= st.cover_start_tick + 36ULL); // 1.2s 硬上限
@@ -959,13 +964,13 @@ void L3Steering::OnBotMove(int32_t bot_idx,
     bool door_queue_yield   = false;
     Vec3 steer_target{};
 
-    // 读取当前 .nav 6-layer 视图（P1-1: 同帧零 SEH 缓存命中，用于防无视遮挡前瞻与细网格 0.16m 解耦）
+    // 读取当前 .nav 6-layer 视图（P1-1: 同帧零 SEH 缓存命中，用于防穿墙前瞻与细网格 0.16m 解耦）
     NavMeshHeader nav_hdr{};
     const bool has_nav_hdr   = ResolveNavHeader(nav->navmesh_ptr, nav_hdr, now_tick);
     const bool fine_grid_nav = has_nav_hdr && (nav_hdr.cell_size <= 0.501f);
 
     // ========================================================================
-    // 1. Pure Pursuit 1.2m 防无视遮挡前瞻 & 真正门航点 0.16m 严守 (M1: 解除室内细网格 0.16m 自我瘫痪)
+    // 1. Pure Pursuit 1.2m 防穿墙前瞻 & 真正门航点 0.16m 严守 (M1: 解除室内细网格 0.16m 自我瘫痪)
     // ========================================================================
     const bool nav_path_ready = (nav->search_started == 0 &&
                                  nav->point_count > 0 &&
@@ -1592,7 +1597,11 @@ void L3Steering::OnBotMove(int32_t bot_idx,
                     saved_goal = l1.GetAssignedGoal(bot_idx);
                 }
 
-                l2.AddDeadzone(self.team, self.pos, now_tick, shared.deadzone_ttl_sec, shared, telemetry, bot_idx);
+                // v2.1.3 行动模式防连锁堵死：OpsPassthrough / OtherPassthrough (!IsNavWriteAllowed) 下严禁向 Hook D 植入 25s 死区圆，
+                // 与下方 ClearBotPath 门控完全对齐，避免窄门/撤退通道一人卡滞导致全队绕死
+                if (l1.IsNavWriteAllowed()) {
+                    l2.AddDeadzone(self.team, self.pos, now_tick, shared.deadzone_ttl_sec, shared, telemetry, bot_idx);
+                }
                 l2.ClearShadow(bot_idx);
                 if (l1.IsNavWriteAllowed() && nav->search_started == 0U) {
                     rt.ClearBotPath(bot_idx, 0);
@@ -1705,7 +1714,7 @@ void L3Steering::OnBotMove(int32_t bot_idx,
     // 5. 投影至 Bot 本地 (forward, strafe) 坐标系并合成最终输出
     //    由 GJ §2.2: yaw = -atan2f(fx, fz) -> F = (-sin(yaw), cos(yaw)), R = (-cos(yaw), -sin(yaw))
     // ========================================================================
-    // 正常行走与 L1/L2 脱困均平滑转向期望移动/绕行方向（L1/L2 降速 0.65 小步转身绕行，彻底消灭“瞬锁目标 3m/s 倒车滑移”！）
+    // 正常行走与 L1/L2 脱困均平滑转向期望移动/绕行方向（L1/L2 降速 0.65 小步转身绕行，彻底消灭“瞬瞄头部 3m/s 倒车滑移”！）
     float active_yaw = self.yaw;
     float yaw_delta  = 0.0f;
     {

@@ -605,7 +605,7 @@ static bool SehRenamePlayerInPlace(uintptr_t player_va, const char* new_name, si
     }
 }
 
-// 引擎版本无关的五因子 ClientPlayer* 精确核验（通配 bf1.exe v0.4/v0.5 与 bf1.exe v0.3）
+// 引擎版本无关的五因子 ClientPlayer* 精确核验（通配 bf1_server.exe v0.4/v0.5 与 BF1OFFLINE.exe v0.3）
 // 独立内嵌 __try/__except，单个候选越界绝不中断整块 8MB 堆扫描
 static int32_t SehVerifyCandidateClientPlayer(uintptr_t cand,
                                               uintptr_t bf1_base,
@@ -1077,7 +1077,7 @@ void BotIdentityManager::OnFrameTick(IBf1Runtime& rt,
         bot_count = MAX_BOTS;
     }
 
-    // 1. 解析并缓存 bf1 主程序基址与真实 PE SizeOfImage（兼容 bf1.exe 与 bf1.exe）
+    // 1. 解析并缓存 bf1 主程序基址与真实 PE SizeOfImage（兼容 bf1_server.exe 与 BF1OFFLINE.exe）
     uint64_t bf1_base_u64 = 0ULL;
     if (!SehReadU64(bf1bot_base + RVA_BF1_EXE_BASE_PTR, &bf1_base_u64) || !IsValidUserPtr(bf1_base_u64)) {
         bf1_base_u64 = static_cast<uint64_t>(rt.GetBf1ExeBase());

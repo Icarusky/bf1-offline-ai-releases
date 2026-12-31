@@ -111,6 +111,7 @@ struct AggroEntry {
     float     score           = 0.0f;
     float     max_single_dmg  = 0.0f;
     uint64_t  last_hit_tick   = 0ULL;
+    uint8_t   is_direct       = 1U; // 1=直接受击仇恨, 0=队友遇袭近距目击传播（禁止绕过 HumanFocusCap 与 360° 远距盲转）
 };
 
 struct DamageRingSlot {
@@ -327,14 +328,15 @@ public:
         int32_t max_out_events = 0,
         int32_t* out_event_count = nullptr) noexcept;
 
-    // 单元测试直接注入仇恨（跳过实机内存读）
+    // 单元测试直接注入仇恨（跳过实机内存读；is_direct=false 模拟队友遇袭传播）
     void RecordAggroDirect(
         int32_t victim_idx,
         int32_t attacker_idx,
         uintptr_t attacker_player,
         float damage,
         float dist_m,
-        uint64_t now_tick) noexcept;
+        uint64_t now_tick,
+        bool is_direct = true) noexcept;
 
     // 查询满足反打门槛的最高仇恨攻击者（按 Bot 等级与当前正面威胁分层防呆）
     bool QueryTopAggroAttacker(
@@ -343,7 +345,8 @@ public:
         int32_t bot_rank,
         bool engaged_close_front,
         uintptr_t& out_attacker_player,
-        int32_t& out_attacker_idx) const noexcept;
+        int32_t& out_attacker_idx,
+        bool* out_is_direct = nullptr) const noexcept;
 
     // ---- 目标选择后置精修（纯逻辑，可直接单元测试）----
     RefineDecision EvaluateRefinePolicy(
@@ -538,7 +541,12 @@ public:
     }
     void    SetCachedHumanPlayerForTest(uintptr_t p) noexcept {
         cached_human_player_ = p;
-        if (p != 0ULL) {
+        if (p == 0ULL) {
+            for (int32_t i = 0; i < kMaxTrackedHumans; ++i) {
+                tracked_humans_[i] = {};
+            }
+            cached_human_is_sniper_ = false;
+        } else {
             (void)GetOrAllocTrackedHuman(p, 0ULL);
         }
     }

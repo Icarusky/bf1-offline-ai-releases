@@ -335,7 +335,7 @@ public:
     // 严格 O(1) 查询世界坐标 (x, y, z) 对应的 .nav 网格层、贴墙掩码与二楼信息
     static NavCellSample SampleAt(const NavMeshHeader& hdr, float x, float y, float z) noexcept;
 
-    // 零射线预算 .nav 2D 防无视遮挡前瞻检查（沿 start -> end 做最多 5 步采样，遇不可走格或剧烈高差返回 false）
+    // 零射线预算 .nav 2D 防穿墙前瞻检查（沿 start -> end 做最多 5 步采样，遇不可走格或剧烈高差返回 false）
     static bool HasWalkableLine2D(const NavMeshHeader& hdr, const Vec3& start, const Vec3& end) noexcept;
 
     // 精确判断航点是否为真正的门/梯子/连接器（修复 GS2 实锤的细网格 0.16m 全路径误标死结！）

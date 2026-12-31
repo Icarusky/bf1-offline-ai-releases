@@ -35,6 +35,140 @@ bool SehReadValue(uintptr_t addr, T* out) noexcept {
 #endif
 }
 
+// ============================================================================
+// v2.1.3 Frostbite EntryInputState F1-F8 换座真值偏移 (bf1_server.exe 0x140D4CBC0 / 0x140CD8580 / 0x140D4BA30 实锤)
+// ============================================================================
+constexpr uintptr_t OFF_BF1_ENTRY_INPUT_HASH_TABLE = 0x3929938ULL; // ptr -> { +0x10 buckets, +0x18 bucket_cnt }
+constexpr uintptr_t OFF_BF1_ENTRY_INPUT_ANALOG_CNT = 0x3929944ULL; // uint32 analog_count (e.g. 11)
+constexpr uintptr_t OFF_BF1_ENTRY_INPUT_DIG_BASE   = 0x3929948ULL; // uint32 digital_base (e.g. 11)
+constexpr uintptr_t OFF_BF1_ENTRY_INPUT_TOTAL_CNT  = 0x3929954ULL; // uint32 total_count  (e.g. 70)
+constexpr uintptr_t OFF_CP_ENTRY_INPUT             = 0x1D10ULL;    // ServerPlayer -> EntryInputState*
+constexpr uintptr_t OFF_EI_ANALOG_ARRAY            = 0x350ULL;     // EntryInputState float[analog_cnt]
+constexpr uintptr_t OFF_EI_DIGITAL_BITSET          = 0x4C8ULL;     // EntryInputState uint64 digital_bits
+constexpr uintptr_t OFF_ENTRY_DATA_PTR             = 0x10ULL;      // ServerEntryComponent -> EntryComponentData*
+constexpr uintptr_t OFF_ENTRY_DATA_ORDER_NUM       = 0xD4ULL;      // int32 entryOrderNumber (F1..F8 sort key)
+
+// 官方 EIAChangeEntry1..8 Frostbite xor33 哈希（与 0x142B4B7A0 / 0x142B4B790 逐位一致）
+constexpr uint32_t kEiaChangeEntryHashes[8] = {
+    0x429BA0EBU, // F1 (EIAChangeEntry1)
+    0x429BA0E8U, // F2 (EIAChangeEntry2)
+    0x429BA0E9U, // F3 (EIAChangeEntry3)
+    0x429BA0EEU, // F4 (EIAChangeEntry4)
+    0x429BA0EFU, // F5 (EIAChangeEntry5)
+    0x429BA0ECU, // F6 (EIAChangeEntry6)
+    0x429BA0EDU, // F7 (EIAChangeEntry7)
+    0x429BA0E2U, // F8 (EIAChangeEntry8)
+};
+
+bool LookupChangeEntrySlotsFromTable(uintptr_t table_ptr,
+                                     uint32_t  total_cnt,
+                                     uint32_t  out_slots[8]) noexcept {
+    if (!IsValidUserPtr(table_ptr) || out_slots == nullptr || total_cnt < 16U || total_cnt > 128U) {
+        return false;
+    }
+    uintptr_t buckets_ptr = 0ULL;
+    uint32_t  bucket_cnt  = 0U;
+    if (!SehReadValue(table_ptr + 0x10ULL, &buckets_ptr) || !IsValidUserPtr(buckets_ptr) ||
+        !SehReadValue(table_ptr + 0x18ULL, &bucket_cnt) || bucket_cnt == 0U || bucket_cnt > 4096U) {
+        return false;
+    }
+    for (uint32_t k = 0U; k < 8U; ++k) {
+        const uint32_t hash = kEiaChangeEntryHashes[k];
+        const uint32_t bidx = hash % bucket_cnt;
+        uintptr_t node = 0ULL;
+        if (!SehReadValue(buckets_ptr + static_cast<uintptr_t>(bidx) * 8ULL, &node)) {
+            return false;
+        }
+        bool found = false;
+        for (uint32_t step = 0U; step < 32U && IsValidUserPtr(node); ++step) {
+            uint32_t  n_key = 0U;
+            uint32_t  n_val = 0U;
+            uintptr_t n_nxt = 0ULL;
+            if (!SehReadValue(node + 0x00ULL, &n_key) ||
+                !SehReadValue(node + 0x04ULL, &n_val) ||
+                !SehReadValue(node + 0x08ULL, &n_nxt)) {
+                return false;
+            }
+            if (n_key == hash) {
+                if (n_val >= total_cnt) {
+                    return false;
+                }
+                out_slots[k] = n_val;
+                found        = true;
+                break;
+            }
+            node = n_nxt;
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool LookupEntryInputChangeSlots(uintptr_t bf1_base,
+                                 uint32_t  out_slots[8],
+                                 uint32_t& out_analog_cnt,
+                                 uint32_t& out_dig_base,
+                                 uint32_t& out_total_cnt) noexcept {
+    if (!IsValidUserPtr(bf1_base) || out_slots == nullptr) {
+        return false;
+    }
+    uintptr_t table_ptr  = 0ULL;
+    uint32_t  analog_cnt = 0U;
+    uint32_t  dig_base   = 0U;
+    uint32_t  total_cnt  = 0U;
+    if (!SehReadValue(bf1_base + OFF_BF1_ENTRY_INPUT_HASH_TABLE, &table_ptr) || !IsValidUserPtr(table_ptr)) {
+        return false;
+    }
+    if (!SehReadValue(bf1_base + OFF_BF1_ENTRY_INPUT_ANALOG_CNT, &analog_cnt) ||
+        !SehReadValue(bf1_base + OFF_BF1_ENTRY_INPUT_DIG_BASE, &dig_base) ||
+        !SehReadValue(bf1_base + OFF_BF1_ENTRY_INPUT_TOTAL_CNT, &total_cnt)) {
+        return false;
+    }
+    if (total_cnt < 16U || total_cnt > 128U || analog_cnt > total_cnt || dig_base > total_cnt) {
+        return false;
+    }
+    if (!LookupChangeEntrySlotsFromTable(table_ptr, total_cnt, out_slots)) {
+        return false;
+    }
+    out_analog_cnt = analog_cnt;
+    out_dig_base   = dig_base;
+    out_total_cnt  = total_cnt;
+    return true;
+}
+
+uint32_t EvalFKeyMaskFromSlots(const uint32_t slots[8],
+                               uint32_t       analog_cnt,
+                               uint32_t       dig_base,
+                               uint32_t       total_cnt,
+                               uintptr_t      entry_input) noexcept {
+    uint64_t dig_bits = 0ULL;
+    if (!SehReadValue(entry_input + OFF_EI_DIGITAL_BITSET, &dig_bits)) {
+        return 0U;
+    }
+    uint32_t mask = 0U;
+    for (uint32_t k = 0U; k < 8U; ++k) {
+        const uint32_t slot_id = slots[k];
+        if (slot_id >= total_cnt) {
+            continue;
+        }
+        if (slot_id < analog_cnt) {
+            float aval = 0.0f;
+            if (SehReadValue(entry_input + OFF_EI_ANALOG_ARRAY + static_cast<uintptr_t>(slot_id) * 4ULL, &aval) &&
+                aval != 0.0f) {
+                mask |= (1U << k);
+            }
+        } else {
+            const uint32_t bit = slot_id - dig_base;
+            if (bit < 64U && ((dig_bits >> bit) & 1ULL) != 0ULL) {
+                mask |= (1U << k);
+            }
+        }
+    }
+    return mask;
+}
+
 template <typename T>
 bool SehWriteValue(uintptr_t addr, T val) noexcept {
     if (!IsValidUserPtr(addr)) {
@@ -840,11 +974,37 @@ public:
     }
 
     uint32_t ReadPlayerRequestedSeatMask(uintptr_t bf1bot_base, uintptr_t player) const noexcept override {
-        // 纯服务端：严禁调用 GetForegroundWindow / GetAsyncKeyState（-server 无头模式恒失效且仅支持单人）；
-        // 显式 F1-F8 换座请求保留给未来经 v05_seat_probe.py 实测锁定的 EntryInputState 位，现役走单边上车自动让驾驶位！
-        (void)bf1bot_base;
-        (void)player;
-        return 0U;
+        // v2.1.3 纯服务端 F1-F8 换座真值读取（0x140D4CBC0 / 0x140CD8580 / 0x140D4BA30 实锤）：
+        // 严禁调用 GetAsyncKeyState；直读 ServerPlayer +0x1D10 (EntryInputState) +0x4C8 位图，
+        // 兼容本地房主与 -server 独立服全体真人，并按 entryOrderNumber 映射到载具真实 seat_id！
+        if (!IsValidUserPtr(player)) {
+            return 0U;
+        }
+        const uintptr_t bf1_base = ResolveBf1Base(bf1bot_base);
+        if (bf1_base == 0ULL) {
+            return 0ULL;
+        }
+        uintptr_t entry_input = 0ULL;
+        if (!SehReadValue(player + OFF_CP_ENTRY_INPUT, &entry_input) || !IsValidUserPtr(entry_input)) {
+            return 0U;
+        }
+        const uint32_t fkey_mask = ReadEntryInputFKeyMask(bf1_base, entry_input);
+        if (fkey_mask == 0U) {
+            return 0U;
+        }
+        uintptr_t veh = 0ULL;
+        (void)SehReadValue(player + OFF_CP_SOLDIER_LIVE, &veh);
+        uint32_t seat_mask = 0U;
+        for (uint32_t k = 0U; k < 8U; ++k) {
+            if ((fkey_mask & (1U << k)) == 0U) {
+                continue;
+            }
+            const uint32_t sid = IsValidUserPtr(veh) ? MapVehicleFKeyToSeatId(veh, k) : k;
+            if (sid < 16U) {
+                seat_mask |= (1U << sid);
+            }
+        }
+        return seat_mask;
     }
 
     bool ReadPlayerVehicleSeat(uintptr_t player, uintptr_t& out_veh, uint32_t& out_seat) const noexcept override {
@@ -1771,7 +1931,7 @@ void P1TeamSupplyModule::TickVehicleSeatYieldUnlocked(uintptr_t bf1bot_base,
                 clear_pending(trk);
                 trk.last_veh       = cur_veh;
                 trk.last_seat      = cur_seat;
-                trk.cooldown_until = now_ms + 400ULL;
+                trk.cooldown_until = now_ms + 250ULL;
                 continue;
             }
             if (now_ms >= trk.deadline_ms) {
@@ -1794,7 +1954,7 @@ void P1TeamSupplyModule::TickVehicleSeatYieldUnlocked(uintptr_t bf1bot_base,
                     }
                     trk.last_veh       = cur_veh;
                     trk.last_seat      = trk.target_seat;
-                    trk.cooldown_until = now_ms + 400ULL;
+                    trk.cooldown_until = now_ms + 250ULL;
                 } else {
                     if (trk.bot_exited && is_bot_eligible_for_reenter(trk.bot_occ, trk.bot_team)) {
                         (void)backend_->CallEnterVehicle(bf1bot_base, trk.bot_occ, trk.pending_veh, trk.target_seat);
@@ -1807,10 +1967,6 @@ void P1TeamSupplyModule::TickVehicleSeatYieldUnlocked(uintptr_t bf1bot_base,
             }
             continue;
         }
-
-        const uint32_t req_mask = backend_->ReadPlayerRequestedSeatMask(bf1bot_base, hp) & 0xFFU;
-        const uint32_t pressed  = req_mask & ~trk.prev_req_mask;
-        trk.prev_req_mask       = req_mask;
 
         const uintptr_t prev_veh  = trk.last_veh;
         const uint32_t  prev_seat = trk.last_seat;
@@ -1836,26 +1992,36 @@ void P1TeamSupplyModule::TickVehicleSeatYieldUnlocked(uintptr_t bf1bot_base,
         }
 
         if (!in_veh) {
-            trk.last_veh  = 0ULL;
-            trk.last_seat = 0xFFFFFFFFU;
+            trk.last_veh      = 0ULL;
+            trk.last_seat     = 0xFFFFFFFFU;
+            trk.prev_req_mask = 0U;
             continue;
         }
 
         const bool just_boarded = (prev_veh != cur_veh);
         trk.last_veh  = cur_veh;
         trk.last_seat = cur_seat;
+        if (just_boarded) {
+            trk.cooldown_until = 0ULL;
+            trk.prev_req_mask  = 0U;
+        }
 
+        // 冷却期内暂不消费 prev_req_mask，避免连按 F2->F1 时在冷却尾段被吞键
         if (now_ms < trk.cooldown_until) {
             continue;
         }
 
+        const uint32_t req_mask = backend_->ReadPlayerRequestedSeatMask(bf1bot_base, hp) & 0xFFFFU;
+        const uint32_t pressed  = req_mask & ~trk.prev_req_mask;
+        trk.prev_req_mask       = req_mask;
+
         // 确定本帧是否需要触发让座：
-        //   (1) 显式换座请求 (ReadPlayerRequestedSeatMask 上升沿)；
+        //   (1) 显式换座请求 (F1-F8 经 EntryInputState +0x4C8 上升沿，覆盖任意被同队 Bot 占住的座位，含从炮手位按 F1 切回驾驶位)；
         //   (2) 纯服务端单边上车自动让驾驶位：首次登上/复活进该车乘客位 (cur_seat > 0) 时自动请友方 Bot 让出 0 号驾驶位；
         //       之后在车内主动切去副驾/炮手位时 just_boarded==false，绝不把真人强拉回驾驶位！
         int32_t want_seat = -1;
         if (pressed != 0U) {
-            for (uint32_t s = 0U; s < 8U; ++s) {
+            for (uint32_t s = 0U; s < 16U; ++s) {
                 if ((pressed & (1U << s)) != 0U) {
                     want_seat = static_cast<int32_t>(s);
                     break;
@@ -1931,7 +2097,7 @@ void P1TeamSupplyModule::TickVehicleSeatYieldUnlocked(uintptr_t bf1bot_base,
             }
         }
 
-        // 同帧复核目标位是否已同步腾空（bf1.exe EnterVehicle/ExitVehicle 均为同步写 +0xA8）
+        // 同帧复核目标位是否已同步腾空（bf1_server.exe EnterVehicle/ExitVehicle 均为同步写 +0xA8）
         uintptr_t post_occ[16]{};
         uint32_t  post_cnt = 0U;
         const bool post_ok = backend_->ReadVehicleSeats(cur_veh, post_occ, 16U, post_cnt);
@@ -1941,7 +2107,7 @@ void P1TeamSupplyModule::TickVehicleSeatYieldUnlocked(uintptr_t bf1bot_base,
             if (human_entered) {
                 trk.last_veh       = cur_veh;
                 trk.last_seat      = static_cast<uint32_t>(want_seat);
-                trk.cooldown_until = now_ms + 400ULL;
+                trk.cooldown_until = now_ms + 250ULL;
                 if (bot_exited) {
                     uintptr_t after_occ[16]{};
                     uint32_t  after_cnt = 0U;
@@ -2340,6 +2506,97 @@ void P1TeamSupplyModule::OnP1SwitchConfirm(void* out_buf, uintptr_t bf1bot_base,
     if ((snap.team == 1U || snap.team == 2U) && (expected_team == 0U || snap.team == expected_team)) {
         SaveOpsMemoryUnlocked(snap.uid, backend_->GetGameContext(bf1bot_base), backend_->GetGeneration(bf1bot_base), snap.team);
     }
+}
+
+uint32_t ReadEntryInputFKeyMaskFromTable(uintptr_t table_ptr,
+                                         uint32_t  analog_cnt,
+                                         uint32_t  dig_base,
+                                         uint32_t  total_cnt,
+                                         uintptr_t entry_input) noexcept {
+    if (!IsValidUserPtr(table_ptr) || !IsValidUserPtr(entry_input) ||
+        total_cnt < 16U || total_cnt > 128U || analog_cnt > total_cnt || dig_base > total_cnt) {
+        return 0U;
+    }
+    uint32_t slots[8]{};
+    if (!LookupChangeEntrySlotsFromTable(table_ptr, total_cnt, slots)) {
+        return 0U;
+    }
+    return EvalFKeyMaskFromSlots(slots, analog_cnt, dig_base, total_cnt, entry_input);
+}
+
+uint32_t ReadEntryInputFKeyMask(uintptr_t bf1_base, uintptr_t entry_input) noexcept {
+    if (!IsValidUserPtr(bf1_base) || !IsValidUserPtr(entry_input)) {
+        return 0U;
+    }
+    static uintptr_t s_cached_bf1_base  = 0ULL;
+    static bool      s_cache_valid      = false;
+    static uint32_t  s_slots[8]         = {};
+    static uint32_t  s_analog_cnt       = 0U;
+    static uint32_t  s_dig_base         = 0U;
+    static uint32_t  s_total_cnt        = 0U;
+
+    if (!s_cache_valid || s_cached_bf1_base != bf1_base) {
+        uint32_t slots[8]{};
+        uint32_t analog_cnt = 0U;
+        uint32_t dig_base   = 0U;
+        uint32_t total_cnt  = 0U;
+        if (!LookupEntryInputChangeSlots(bf1_base, slots, analog_cnt, dig_base, total_cnt)) {
+            return 0U;
+        }
+        s_cached_bf1_base = bf1_base;
+        for (uint32_t i = 0U; i < 8U; ++i) {
+            s_slots[i] = slots[i];
+        }
+        s_analog_cnt  = analog_cnt;
+        s_dig_base    = dig_base;
+        s_total_cnt   = total_cnt;
+        s_cache_valid = true;
+    }
+    return EvalFKeyMaskFromSlots(s_slots, s_analog_cnt, s_dig_base, s_total_cnt, entry_input);
+}
+
+uint32_t MapVehicleFKeyToSeatId(uintptr_t veh, uint32_t key_idx) noexcept {
+    if (!IsValidUserPtr(veh) || key_idx >= 16U) {
+        return key_idx;
+    }
+    uintptr_t arr_begin = 0ULL;
+    uintptr_t arr_end   = 0ULL;
+    if (!SehReadValue(veh + OFF_VEH_ENTRY_BEGIN, &arr_begin) ||
+        !SehReadValue(veh + OFF_VEH_ENTRY_END, &arr_end) ||
+        !IsValidUserPtr(arr_begin) || arr_end <= arr_begin || ((arr_end - arr_begin) & 7ULL) != 0ULL) {
+        return key_idx;
+    }
+    const uint32_t count = static_cast<uint32_t>((arr_end - arr_begin) / 8ULL);
+    if (count == 0U || count > 16U || key_idx >= count) {
+        return key_idx;
+    }
+    struct SeatOrderPair {
+        int32_t  order;
+        uint32_t seat_id;
+    };
+    SeatOrderPair pairs[16]{};
+    for (uint32_t i = 0U; i < count; ++i) {
+        uintptr_t entry = 0ULL;
+        uintptr_t edata = 0ULL;
+        int32_t   ord   = 0;
+        if (!SehReadValue(arr_begin + static_cast<uintptr_t>(i) * 8ULL, &entry) || !IsValidUserPtr(entry) ||
+            !SehReadValue(entry + OFF_ENTRY_DATA_PTR, &edata) || !IsValidUserPtr(edata) ||
+            !SehReadValue(edata + OFF_ENTRY_DATA_ORDER_NUM, &ord)) {
+            return key_idx;
+        }
+        pairs[i] = SeatOrderPair{ord, i};
+    }
+    // 稳定插入排序（与 0x140D4BA30 按 entryOrderNumber 升序 multimap 语义一致）
+    for (uint32_t i = 1U; i < count; ++i) {
+        const SeatOrderPair cur = pairs[i];
+        uint32_t j = i;
+        while (j > 0U && pairs[j - 1U].order > cur.order) {
+            pairs[j] = pairs[j - 1U];
+            --j;
+        }
+        pairs[j] = cur;
+    }
+    return pairs[key_idx].seat_id;
 }
 
 } // namespace bf1

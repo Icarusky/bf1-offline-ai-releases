@@ -976,7 +976,7 @@ void BrainCore::SyncBotRanksForPreset() noexcept {
     if (ops_active && (ops_atk_team == 1 || ops_atk_team == 2) &&
         (ops_def_team == 1 || ops_def_team == 2) && ops_atk_team != ops_def_team) {
         // v2.1.1 红队定稿: 攻守滑块完全正交独立（GetEffectiveOpsAtk/DefStrength 已独立完成单边手调 + 对侧自动平衡），
-        // 统一线性映射至非越界感知安全虚拟等级区间 [-35, +35]，不改枪械散布/伤害、绝不开挂。
+        // 统一线性映射至非作弊安全虚拟等级区间 [-35, +35]，不改枪械散布/伤害、绝不开挂。
         const int32_t eff_atk = l1_.GetEffectiveOpsAtkStrength();
         const int32_t eff_def = l1_.GetEffectiveOpsDefStrength();
         ops_atk_rank_delta = static_cast<int32_t>(std::lround(static_cast<double>(eff_atk - 100) * 0.7));
@@ -2667,7 +2667,9 @@ void BrainCore::OnBotMove(int32_t bot_idx,
     // 叠加 VU-Combat 活跃交火/0.5s 脱战硬让权护栏 (GM 第0章 & GO §4.5 B)
     // M3 P1 红队 P0-1：若 VU-Combat 主动处于 TACTICAL_ADVANCE（超包络/僵持破局全速冲锋），
     // 或 Phase 2B / Wave 2A 突击兵正处于借烟全速冲锋窗 (assault_smoke_push)，强制穿透交火停跑让 L3Steering 全速突进！
-    const bool hold_prone_stance = (bot_idx >= 0 && bot_idx < MAX_BOTS) &&
+    const bool ops_retreating_self = l1_.IsOpsRetreatingBot(bot_idx);
+    const bool hold_prone_stance = (!ops_retreating_self) &&
+                                   (bot_idx >= 0 && bot_idx < MAX_BOTS) &&
                                    (stance_[bot_idx].mode == StanceMode::ProneBipod ||
                                     stance_[bot_idx].mode == StanceMode::CoverBipod ||
                                     stance_[bot_idx].mode == StanceMode::CoverProne);
@@ -2747,6 +2749,7 @@ void BrainCore::OnBotMove(int32_t bot_idx,
         }
     }
     bool ops_has_close_enemy_25m = false;
+    bool ops_has_close_enemy_14m = false;
     if (bot_idx >= 0 && bot_idx < MAX_BOTS && visible != 0U) {
         const BotSnapshot& sp_self = l1_.GetCachedBot(bot_idx);
         const auto& sp_cst = combat_.GetState(bot_idx);
@@ -2757,6 +2760,9 @@ void BrainCore::OnBotMove(int32_t bot_idx,
             const Vec3 tgt_p = sp_cst.has_prev_target_pos ? sp_cst.prev_target_pos : sp_self.combat_target_pos;
             const float d_close = std::hypot(tgt_p.x - sp_self.pos.x,
                                              tgt_p.z - sp_self.pos.z);
+            if (d_close <= 14.0f) {
+                ops_has_close_enemy_14m = true;
+            }
             // 手术 2: 行动攻方突击兵与未架枪支援兵不再因 10~25m 接敌截断前压机动，允许继续前压进 <=10m 纯腰射
             const bool is_ops_atk_self = (shared_.ops_mode_active != 0U) &&
                                          (shared_.ops_attacker_team > 0) &&
@@ -2797,10 +2803,12 @@ void BrainCore::OnBotMove(int32_t bot_idx,
                                  (ops_sprint_approach_[bot_idx] != 0U) &&
                                  !hold_prone_stance &&
                                  !ops_has_close_enemy_25m;
+    const bool ops_retreat_sprint = ops_retreating_self && !hold_prone_stance && !ops_has_close_enemy_14m;
     const bool tac_adv = (((shared_.combat_enable != 0U) && !prone_deploy_grace) &&
                           combat_.IsTacticalAdvancing(bot_idx, now_tick)) ||
                          assault_smoke_push ||
-                         ops_sprint_move;
+                         ops_sprint_move ||
+                         ops_retreat_sprint;
     bool combat_busy = (!tac_adv) && ((visible != 0U) || combat_.IsInActiveCombat(bot_idx, now_tick));
     if (!tac_adv && !combat_busy && IsValidUserPtr(move_out_ptr)) {
         const auto* mo = reinterpret_cast<const BotMoveOut*>(move_out_ptr);
@@ -2872,9 +2880,10 @@ void BrainCore::OnBotMove(int32_t bot_idx,
                   b_spawn_tick,
                   hold_prone_stance,
                   combat_shot_blocked,
-                  ops_push);
-    // Stage 4A 热修: 行动模式冲刺切近且无 <25m 近敌时，允许 L3Steering 输出 mo->sprint = 1 满速冲刺
-    if (ops_sprint_move && door_or_vault_active == 0U && IsValidUserPtr(move_out_ptr)) {
+                  ops_push,
+                  ops_retreating_self);
+    // Stage 4A 热修 + v2.1.3 行动撤退守军满速脱战冲刺
+    if ((ops_sprint_move || ops_retreat_sprint) && door_or_vault_active == 0U && IsValidUserPtr(move_out_ptr)) {
         auto* mo = reinterpret_cast<BotMoveOut*>(move_out_ptr);
         if (mo->fire == 0U && mo->ads == 0U && mo->reload == 0U && mo->forward > 0.45f) {
             mo->sprint = 1U;
@@ -2889,7 +2898,7 @@ void BrainCore::OnBotMove(int32_t bot_idx,
             tac_adv && (l3_.IsCoverBounding(bot_idx) || l3_.IsForcedCoverBounding(bot_idx));
         const bool route_escape_sync =
             (cmo_sync->fire == 0U) &&
-            ((tac_adv && (ops_sprint_move || assault_smoke_push)) ||
+            ((tac_adv && (ops_sprint_move || ops_retreat_sprint || assault_smoke_push)) ||
              l3_.IsBlockedLosEscaping(bot_idx, now_tick) ||
              l3_.IsUnstuckRetreating(bot_idx, now_tick));
         if (cover_sync || route_escape_sync) {
@@ -2999,10 +3008,13 @@ void BrainCore::OnBotMove(int32_t bot_idx,
                                 }
                             }
 
+                            const bool threat_is_human =
+                                targeting_.IsHumanTarget(combat_.GetState(bot_idx).last_target_player);
+                            const float preaim_step_max = threat_is_human ? 0.10f : 0.28f;
                             if (open_cqb_finishing) {
                                 const float cur_y = std::isfinite(snap.yaw) ? snap.yaw : threat_yaw;
                                 const float dy_c  = NormRad(threat_yaw - cur_y);
-                                const float sm_y  = Wrap2Pi(cur_y + ((dy_c > 0.28f) ? 0.28f : ((dy_c < -0.28f) ? -0.28f : dy_c)));
+                                const float sm_y  = Wrap2Pi(cur_y + ((dy_c > preaim_step_max) ? preaim_step_max : ((dy_c < -preaim_step_max) ? -preaim_step_max : dy_c)));
                                 mo->yaw     = sm_y;
                                 mo->forward = 1.0f;
                                 mo->strafe  = 0.0f;
@@ -3013,7 +3025,7 @@ void BrainCore::OnBotMove(int32_t bot_idx,
                                 auto apply_gun_face_preserve_l3_walk = [&](float target_gun_yaw, float speed_scale) noexcept {
                                     const float cur_y    = std::isfinite(snap.yaw) ? snap.yaw : target_gun_yaw;
                                     const float dy_t     = NormRad(target_gun_yaw - cur_y);
-                                    const float sm_y     = Wrap2Pi(cur_y + ((dy_t > 0.28f) ? 0.28f : ((dy_t < -0.28f) ? -0.28f : dy_t)));
+                                    const float sm_y     = Wrap2Pi(cur_y + ((dy_t > preaim_step_max) ? preaim_step_max : ((dy_t < -preaim_step_max) ? -preaim_step_max : dy_t)));
                                     const float old_sy   = std::sin(mo->yaw);
                                     const float old_cy   = std::cos(mo->yaw);
                                     const float world_dx = mo->forward * (-old_sy) + mo->strafe * (-old_cy);
@@ -3033,14 +3045,19 @@ void BrainCore::OnBotMove(int32_t bot_idx,
                                     preaim_active_[bot_idx] = 1U;
                                 };
 
-                                if (since <= 45ULL && d2d >= 2.0f && d2d <= 22.0f && dy <= 3.5f) {
-                                    // 脱战 <=1.5s 且 <=22m 存活威胁：上半身保持枪口戒备，双脚严格沿原 L3 A* 世界轨迹平移走线！
+                                // v2.1.3 方案A: 仅对真人目标收紧脱战拐角预瞄 (0.10 rad/t, <=21t, <=22m)，Bot vs Bot 保持 v2.1.2 原版 (0.28 rad/t, <=33/36t, <=28m)
+                                const uint64_t near_preaim_t = threat_is_human ? 21ULL : 33ULL;
+                                const uint64_t mid_preaim_t  = threat_is_human ? 21ULL : 36ULL;
+                                const float    near_preaim_d = threat_is_human ? 16.0f : 22.0f;
+                                const float    mid_preaim_d  = threat_is_human ? 22.0f : 28.0f;
+                                if (since <= near_preaim_t && d2d >= 2.0f && d2d <= near_preaim_d && dy <= 3.5f) {
                                     apply_gun_face_preserve_l3_walk(threat_yaw, 0.85f);
                                     mo->sprint = 0U;
-                                } else if (since <= 60ULL && d2d >= 2.0f && d2d <= 40.0f && dy <= 3.5f) {
-                                    // 22..40m 拐角 2.0s 窄锥预瞄：同样重投影局部 forward/strafe，彻底消除转枪口带偏走线蹭墙！
+                                } else if (since <= mid_preaim_t && d2d > near_preaim_d && d2d <= mid_preaim_d && dy <= 3.5f) {
                                     const float ang_diff = std::fabs(NormRad(threat_yaw - mo->yaw));
-                                    const float lim = (preaim_active_[bot_idx] != 0U) ? 1.15f : 0.85f;
+                                    const float lim = threat_is_human
+                                                          ? ((preaim_active_[bot_idx] != 0U) ? 1.00f : 0.75f)
+                                                          : ((preaim_active_[bot_idx] != 0U) ? 1.15f : 0.85f);
                                     if (ang_diff <= lim) {
                                         apply_gun_face_preserve_l3_walk(threat_yaw, 1.0f);
                                     } else {
@@ -3056,8 +3073,7 @@ void BrainCore::OnBotMove(int32_t bot_idx,
             }
         }
     }
-    // S5-2 纯净顺路冲刺（零改向、零脱离 A*）：
-    // 仅当 L3Steering 已沿正常 A* 航点正向前进 (forward > 0.65) 且 <28m 烟外红标敌军自然位于当前 A* 航向同侧半球时，挂 sprint=1 提速，绝不碰 yaw/forward/strafe！
+    // S5-2 + v2.1.3 方案A: 恢复 Bot vs Bot 28m 顺路冲刺（FindNearestSpottedEnemy 内部跳过真人玩家，杜绝隔墙全员扑向真人）
     if (!in_corner_preaim && !combat_busy && !tac_adv && eff_visible == 0U && door_or_vault_active == 0U && !hold_prone_stance &&
         bot_idx >= 0 && bot_idx < MAX_BOTS && !l3_.IsUnstuckRetreating(bot_idx, now_tick) && IsValidUserPtr(move_out_ptr) &&
         (shared_.targeting_flags & kTargetingFlagPrio) != 0U) {
@@ -3140,11 +3156,11 @@ void BrainCore::OnBotMove(int32_t bot_idx,
     }
 
     // Wave S2-C3 + v0.4 整顿: 解除对突击兵一刀切剥夺！全步兵残血遇袭且非架枪/非贴脸时，用 .nav FindNearbyCover 侧滑进掩体回血再反击
-    // Stage 4A (S4-1): 行动模式圈外压进态 (ops_push && hp>=35) 豁免回撤进掩体
-    if (ops_push && bot_idx >= 0 && bot_idx < MAX_BOTS) {
+    // Stage 4A (S4-1) + v2.1.3: 行动模式圈外压进态或撤退守军豁免回撤进局部掩体
+    if ((ops_push || ops_retreating_self) && bot_idx >= 0 && bot_idx < MAX_BOTS) {
         cover_retreat_until_[bot_idx] = 0ULL;
     }
-    if (!ops_push && !hold_prone_stance && door_or_vault_active == 0U &&
+    if (!ops_push && !ops_retreating_self && !hold_prone_stance && door_or_vault_active == 0U &&
         bot_idx >= 0 && bot_idx < MAX_BOTS && IsValidUserPtr(move_out_ptr) &&
         !combat_.IsBipodSupported(bot_idx)) {
         const BotSnapshot& cr_self = l1_.GetCachedBot(bot_idx);
@@ -3222,7 +3238,8 @@ void BrainCore::OnBotMove(int32_t bot_idx,
                                    is_armor_active,
                                    now_tick,
                                    cached_bot_hp,
-                                   ops_push);
+                                   ops_push,
+                                   ops_retreating_self);
 
         // Wave 1A 出口统一非开火移动朝向总闸（收敛门洞、掩体跃进、脱战微威胁、无路兜底全部漏网分支）
         // HC P2-1: 若处于原生 DoorTransit Phase 0/1（闭门靠位 entrance / 调 RPC 开门），绝不覆写移动与朝向！
@@ -3345,7 +3362,8 @@ void BrainCore::UpdatePhase1StanceAndBipod(int32_t bot_idx,
                                            bool is_armor,
                                            uint64_t now_tick,
                                            float cached_hp,
-                                           bool ops_push) noexcept {
+                                           bool ops_push,
+                                           bool ops_retreating_def) noexcept {
     if (rt_ == nullptr || mo == nullptr || bot_idx < 0 || bot_idx >= MAX_BOTS) {
         return;
     }
@@ -3381,7 +3399,10 @@ void BrainCore::UpdatePhase1StanceAndBipod(int32_t bot_idx,
         }
     };
 
-    if ((!crouch_on && !bipod_on) || door_or_vault_active != 0U || is_armor) {
+    if ((!crouch_on && !bipod_on) || door_or_vault_active != 0U || is_armor || ops_retreating_def) {
+        if (ops_retreating_def) {
+            rt_->SetBipodInput(bot_idx, 0U);
+        }
         force_stand_now();
         return;
     }
@@ -4168,9 +4189,10 @@ int32_t BrainCore::OnCombat(CombatContext* ctx) noexcept {
                             (ops_sprint_approach_[ctx->bot_idx] != 0U);
     const bool ops_smoke  = (ctx != nullptr && ctx->bot_idx >= 0 && ctx->bot_idx < MAX_BOTS) &&
                             (ops_smoke_push_[ctx->bot_idx] != 0U);
+    const bool ops_retreat_def = (ctx != nullptr) && l1_.IsOpsRetreatingBot(ctx->bot_idx);
     const bool hot_death_dir = (ctx != nullptr) &&
                                (QueryDeathThreatHeat(ctx->team, ctx->target_real_pos) >= 80U);
-    return combat_.OnCombat(ctx, *rt_, shared_, &targeting_, urgent_cap_push, hot_death_dir, ops_push, ops_sprint, ops_smoke);
+    return combat_.OnCombat(ctx, *rt_, shared_, &targeting_, urgent_cap_push, hot_death_dir, ops_push, ops_sprint, ops_smoke, ops_retreat_def);
 }
 
 void BrainCore::OnNativeDamage(int32_t shooter_idx,
@@ -4457,7 +4479,7 @@ void BrainCore::RefreshEdgeCostCache() noexcept {
                 }
             }
         }
-        // 缓存所有已分配 path_state 的 Bot（不再限制 search_started!=0，彻底修复同步 A* 地图如要塞 nodes<500k 跳过 Hook D 的致命 Bug！）
+        // 缓存所有已分配 path_state 的 Bot（与 v2.1.2 保持 100% 一致）
         if (slot_cnt < MAX_ACTIVE_PATH_SLOTS && IsValidUserPtr(nav->path_state)) {
             const BotTacticalState& ts = l1_.GetTacticalState(i);
             const uint8_t hi = ts.want_high_vantage ? 1U : 0U;

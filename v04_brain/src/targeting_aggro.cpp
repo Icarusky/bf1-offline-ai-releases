@@ -400,7 +400,7 @@ bool SafeReadPrintableAssetPath(const IBf1Runtime& rt,
     if (!out || cap < 8U) return false;
     out[0] = '\0';
     if (!IsValidUserPtr(ptr) || IsInBf1Image(ptr, bf1_base)) return false;
-    // V8 硬防护：若目标首 8 字节落在 bf1.exe 模块映像内（如 FiringFunctionData* 虚表 0x1423F48xx -> "H?B\x01"），立刻拒绝
+    // V8 硬防护：若目标首 8 字节落在 bf1_server.exe 模块映像内（如 FiringFunctionData* 虚表 0x1423F48xx -> "H?B\x01"），立刻拒绝
     const uintptr_t first_q = rt.SafeReadPtr64(ptr);
     if (first_q == 0ULL || IsInBf1Image(first_q, bf1_base)) return false;
 
@@ -444,7 +444,7 @@ bool ResolveHumanWeaponAssetName(const IBf1Runtime& rt,
                                  size_t cap) noexcept {
     if (!out || cap < 8U) return false;
     out[0] = '\0';
-    // 1. 优先查探针 v2 在 bf1.exe 实机锁定的精确偏移链（严禁读 wfd+0x10 == FiringFunctionData*！）
+    // 1. 优先查探针 v2 在 bf1_server.exe 实机锁定的精确偏移链（严禁读 wfd+0x10 == FiringFunctionData*！）
     const uintptr_t csw_data = IsValidUserPtr(csw) ? rt.SafeReadPtr64(csw + 0x30U) : 0ULL;
     if (IsValidUserPtr(csw_data) && !IsInBf1Image(csw_data, bf1_base)) {
         const uint32_t data_offs[4] = {0x180U, 0x1D8U, 0x18U, 0x10U}; // Slot 6 Smoke Grenade 实锤命中 csw_data+0x180
@@ -916,7 +916,8 @@ bool TargetingAggroSystem::IsPointInsideActiveSmoke(const Vec3& eye_pos, uint64_
             const float u = static_cast<float>(elapsed) / static_cast<float>(c.expand_ticks);
             r_scale = 0.25f + 0.75f * u;
             h_scale = 0.35f + 0.65f * u;
-            rho     = std::min(1.0f, static_cast<float>(elapsed + 1ULL) / 24.0f);
+            // [经验参数: 起烟扩散期 rho 爬坡 24t->12t (0.4s); 边界失效场景: 贴身刚甩烟 0.4s 内若处于极薄边沿仍可能短时露影]
+            rho     = std::min(1.0f, static_cast<float>(elapsed + 1ULL) / 12.0f);
         }
         if (c.fade_ticks > 0U && rem < c.fade_ticks) {
             rho = std::min(rho, static_cast<float>(rem) / static_cast<float>(c.fade_ticks));
@@ -982,7 +983,8 @@ float TargetingAggroSystem::ComputeSmokeOcclusion(const Vec3& eye_pos,
             const float u = static_cast<float>(elapsed) / static_cast<float>(c.expand_ticks);
             r_scale = 0.25f + 0.75f * u;
             h_scale = 0.35f + 0.65f * u;
-            rho     = std::min(1.0f, static_cast<float>(elapsed + 1ULL) / 24.0f);
+            // [经验参数: 起烟扩散期 rho 爬坡 24t->12t (0.4s); 边界失效场景: 极早起烟时室内外跨门视线可能略提前判遮断]
+            rho     = std::min(1.0f, static_cast<float>(elapsed + 1ULL) / 12.0f);
         }
         if (c.fade_ticks > 0U && rem < c.fade_ticks) {
             rho = std::min(rho, static_cast<float>(rem) / static_cast<float>(c.fade_ticks));
@@ -1921,7 +1923,8 @@ void TargetingAggroSystem::RecordAggroDirect(
     uintptr_t attacker_player,
     float damage,
     float dist_m,
-    uint64_t now_tick) noexcept {
+    uint64_t now_tick,
+    bool is_direct) noexcept {
     if (victim_idx < 0 || victim_idx >= MAX_BOTS || attacker_player == 0ULL || damage <= 0.5f) return;
 
     const float dist_mult = (dist_m <= 15.0f) ? 1.6f : 1.0f;
@@ -1953,9 +1956,11 @@ void TargetingAggroSystem::RecordAggroDirect(
         e.attacker_player = attacker_player;
         e.score           = add_score;
         e.max_single_dmg  = damage;
+        e.is_direct       = is_direct ? 1U : 0U;
     } else {
         e.score = std::min(500.0f, e.score + add_score);
         if (damage > e.max_single_dmg) e.max_single_dmg = damage;
+        if (is_direct) e.is_direct = 1U;
     }
     e.last_hit_tick = now_tick;
 }
@@ -2099,19 +2104,26 @@ void TargetingAggroSystem::DrainDamageOnMainThread(
             ++(*out_event_count);
         }
 
-        // 小队遇袭火力点传播：受击者周围 16m 内最多 4 名同队存活队友获得 0.55x 目击警觉，
-        // 解决高打低/定点机枪连续收割时中弹者秒死、旁观队友毫无反应的问题（仍须 Hook L 真实射线可见才转火）
-        if (dmg >= 10.0f) {
+        // 小队遇袭近距目击传播（方案 A：真人开火严格防心电感应，Bot-vs-Bot 保持 v2.1.2 战场推进节奏）：
+        // - 真人开火：仅单发 >=50HP 时通知 <=8m 内最多 2 名队友（0.35x 且 is_direct=false），严禁穿透 HumanFocusCap 或背身瞬转
+        // - Bot 开火：保持 v2.1.2（>=10HP、<=16m、最多 4 名队友、0.55x、is_direct=true）
+        const bool shooter_is_human = IsHumanTarget(shooter_player);
+        const float spread_min_dmg  = shooter_is_human ? 50.0f : 10.0f;
+        const float spread_max_dist = shooter_is_human ? 8.0f  : 16.0f;
+        const int32_t spread_max_n  = shooter_is_human ? 2     : 4;
+        const float spread_scale    = shooter_is_human ? 0.35f : 0.55f;
+        const bool spread_is_direct = !shooter_is_human;
+        if (dmg >= spread_min_dmg) {
             int32_t alerted = 0;
-            for (int32_t ally = 0; ally < bot_cnt && ally < MAX_BOTS && alerted < 4; ++ally) {
+            for (int32_t ally = 0; ally < bot_cnt && ally < MAX_BOTS && alerted < spread_max_n; ++ally) {
                 if (ally == victim_idx) continue;
                 BotSnapshot asnap{};
                 if (!rt.ReadBotSnapshot(ally, asnap, dummy_skips) || !asnap.valid || !asnap.alive) continue;
                 if (asnap.team != v_team) continue;
                 if (std::fabs(asnap.pos.y - vsnap.pos.y) > 4.0f) continue;
-                if (Dist2D(asnap.pos, vsnap.pos) > 16.0f) continue;
+                if (Dist2D(asnap.pos, vsnap.pos) > spread_max_dist) continue;
                 const float ally_dist = has_spos ? Dist3D(asnap.pos, spos) : dist_m;
-                RecordAggroDirect(ally, shooter_idx, shooter_player, dmg * 0.55f, ally_dist, ev_tick);
+                RecordAggroDirect(ally, shooter_idx, shooter_player, dmg * spread_scale, ally_dist, ev_tick, spread_is_direct);
                 ++alerted;
             }
         }
@@ -2124,9 +2136,11 @@ bool TargetingAggroSystem::QueryTopAggroAttacker(
     int32_t bot_rank,
     bool engaged_close_front,
     uintptr_t& out_attacker_player,
-    int32_t& out_attacker_idx) const noexcept {
+    int32_t& out_attacker_idx,
+    bool* out_is_direct) const noexcept {
     out_attacker_player = 0ULL;
     out_attacker_idx    = -1;
+    if (out_is_direct) *out_is_direct = false;
     if (victim_idx < 0 || victim_idx >= MAX_BOTS) return false;
 
     // 分层防呆门槛：Noob (<=40 级) 转身/反应慢，提高触发门槛防止被单发流弹打断发呆；
@@ -2153,6 +2167,7 @@ bool TargetingAggroSystem::QueryTopAggroAttacker(
             best_score          = e.score;
             out_attacker_player = e.attacker_player;
             out_attacker_idx    = e.attacker_idx;
+            if (out_is_direct) *out_is_direct = (e.is_direct != 0U);
         }
     }
     return out_attacker_player != 0ULL;
@@ -2198,10 +2213,29 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
         const Vec3 c_torso{c.pos.x, c.pos.y + 1.05f, c.pos.z};
         return ComputeSmokeVisibility(my_eye_est, c_torso, now_tick) == SmokeVis::Occluded;
     };
-    // 已标记 (Spotted) 可视敌人集火加权 (~28% 相对优先，即等效距离 0.78x)，仅对屏内视锥目标 (dot >= 0.57f, ±55°) 生效
-    auto spotted_eff_dist = [](float d, uint8_t is_spotted, float dot) noexcept -> float {
+    // [经验参数: v2.1.3 方案 A 仅对真人目标启用小地图注意力抽样，避免 100% 全队瞬时共享标红（Bot-vs-Bot 保持 v2.1.2 全额响应）；
+    //  按 4s 桶 (120t) + Bot/目标确定性哈希防帧间抖动: <=40 级 20%、41..100 级 40%、>100 级 65%]
+    auto notices_spotted = [&](uintptr_t cand_player) noexcept -> bool {
+        if (!IsHumanTarget(cand_player)) return true;
+        const uint64_t bucket = now_tick / 120ULL;
+        uint64_t z = (static_cast<uint64_t>(bot_idx + 1) * 0x9E3779B97F4A7C15ULL) ^
+                     (static_cast<uint64_t>(cand_player) * 0xBF58476D1CE4E5B9ULL) ^
+                     ((bucket + 1ULL) * 0x94D049BB133111EBULL);
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+        z = z ^ (z >> 31);
+        const uint32_t pct = (bot_rank > 0 && bot_rank <= 40) ? 20U
+                           : ((bot_rank > 100) ? 65U : 40U);
+        return (z % 100ULL) < pct;
+    };
+    // 已标记 (Spotted) 可视敌人加权：真人目标需过注意力抽样且温和 0.85x，Bot-vs-Bot 还原 v2.1.2 0.78x
+    auto spotted_eff_dist = [&](float d, uint8_t is_spotted, uintptr_t cand_player, float dot) noexcept -> float {
         if (is_spotted == 0U || dot < 0.57f) return d;
-        return (d < 12.0f) ? (d * 0.78f) : std::max(12.0f, d * 0.78f);
+        if (!IsHumanTarget(cand_player)) {
+            return (d < 12.0f) ? (d * 0.78f) : std::max(12.0f, d * 0.78f);
+        }
+        if (!notices_spotted(cand_player)) return d;
+        return (d < 12.0f) ? (d * 0.85f) : std::max(12.0f, d * 0.85f);
     };
 
     // ---- 0. 反打粘性维持（1.5s 内防止原版下一帧切回旧目标造成乒乓震荡，不计新切换）----
@@ -2230,7 +2264,8 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
         const bool engaged_close_front = (has_cur_target && !cur_in_smoke && cur_dist <= 18.0f);
         uintptr_t aggro_player = 0ULL;
         int32_t   aggro_idx    = -1;
-        if (QueryTopAggroAttacker(bot_idx, now_tick, bot_rank, engaged_close_front, aggro_player, aggro_idx)) {
+        bool      aggro_is_direct = false;
+        if (QueryTopAggroAttacker(bot_idx, now_tick, bot_rank, engaged_close_front, aggro_player, aggro_idx, &aggro_is_direct)) {
             if (!has_cur_target || aggro_player != cur_target_player) {
                 // S2-1 威胁分 >=35% 滞回门控（<8m 贴脸反打除外）
                 bool pass_hysteresis = true;
@@ -2251,11 +2286,26 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
                     }
                 }
                 if (pass_hysteresis) {
+                    const float fx_ag = -std::sin(my_yaw);
+                    const float fz_ag =  std::cos(my_yaw);
                     for (int32_t i = 0; i < cand_count; ++i) {
                         const LiveCandidate& c = cands[i];
                         if (c.player != aggro_player || c.team == my_team || (c.team != 1 && c.team != 2) || c.on_foot == 0U) continue;
                         const float d = Dist3D(my_pos, c.pos);
                         if (d < 0.05f || d > eff_range) break;
+                        // v2.1.3: 非直接受击（队友遇袭传播）禁止 >35m 远距或背身半球 (dot < 0.0f) 瞬转，且受真人集火配额约束
+                        if (!aggro_is_direct) {
+                            if (d > 35.0f) break;
+                            const float d2 = std::max(1e-4f, Dist2D(my_pos, c.pos));
+                            const float dot_ag = ((c.pos.x - my_pos.x) / d2) * fx_ag + ((c.pos.z - my_pos.z) / d2) * fz_ag;
+                            if (d > 6.0f && dot_ag < 0.0f) break;
+                            if (IsHumanTarget(c.player) && d > 15.0f &&
+                                !IsHoldingHumanFocusSlot(bot_idx, now_tick, c.player) &&
+                                CountActiveHumanFocusBots(now_tick, bot_idx, c.player) >=
+                                    ComputeHumanFocusCap(now_tick, c.player)) {
+                                break;
+                            }
+                        }
                         if (is_cand_smoke_blocked(c, d)) break;
                         dec.action          = RefineAction::AggroSwitch;
                         dec.chosen_cand_idx = i;
@@ -2294,17 +2344,26 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
                 if (d < 0.05f || d >= max_d) continue;
                 const float d2 = std::max(1e-4f, Dist2D(my_pos, c.pos));
                 const float dot = ((c.pos.x - my_pos.x) / d2) * fx_cp + ((c.pos.z - my_pos.z) / d2) * fz_cp;
+                const bool cand_is_human = IsHumanTarget(c.player);
                 if (has_cur_target) {
-                    // 正面交火中：<=3.5m 贴身撞背放行；<6.0m 放宽至 98° 余光 (dot>=-0.15)；>=6.0m 保持前向 160° (dot>=0.17)
-                    if (d > 3.5f) {
-                        const float min_dot = (d < 6.0f) ? -0.15f : 0.17f;
-                        if (dot < min_dot) continue;
+                    if (cand_is_human) {
+                        // [经验参数: 真人绕背保护 <=2.8m 贴身撞背放行; <4.2m 放宽至 98° 余光 (dot>=-0.15); >=4.2m 保持前向 160° (dot>=0.17)]
+                        if (d > 2.8f) {
+                            const float min_dot = (d < 4.2f) ? -0.15f : 0.17f;
+                            if (dot < min_dot) continue;
+                        }
+                    } else {
+                        // Bot-vs-Bot 还原 v2.1.2 近战余光
+                        if (d > 4.0f) {
+                            const float min_dot = (d < 6.0f) ? -0.25f : 0.17f;
+                            if (dot < min_dot) continue;
+                        }
                     }
                 } else {
-                    // 非交火巡逻中：背后 180° (dot<0) 保留 <=5.0m 真实脚步声感知
-                    if (dot < 0.0f && d > 5.0f) continue;
+                    // 非交火巡逻背后脚步感知：真人 <=3.2m，Bot-vs-Bot 还原 v2.1.2 <=5.5m
+                    if (dot < 0.0f && d > (cand_is_human ? 3.2f : 5.5f)) continue;
                 }
-                const float eff_d = spotted_eff_dist(d, c.is_spotted, dot);
+                const float eff_d = spotted_eff_dist(d, c.is_spotted, c.player, dot);
                 if (eff_d >= best_eff_d) continue;
                 if (is_cand_smoke_blocked(c, d)) continue;
                 best_eff_d = eff_d;
@@ -2341,9 +2400,10 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
                 if (d < 0.05f || d > max_flag_d) continue;
                 const float d2 = std::max(1e-4f, Dist2D(my_pos, c.pos));
                 const float dot = ((c.pos.x - my_pos.x) / d2) * fx + ((c.pos.z - my_pos.z) / d2) * fz;
-                // v0.4 整顿: 取消 22m 内 360° 全向瞬时集火雷达！仅前向视锥 (dot>=0) 或极近身 <=5.5m 脚步声才允许触发
-                if (d > 5.5f && dot < 0.0f) continue;
-                const float eff_d = spotted_eff_dist(d, c.is_spotted, dot);
+                // 方案 A：真人取消后向雷达（仅前向或 <=3.2m 贴背触发）；Bot-vs-Bot 还原 v2.1.2 (<=5.0m 贴身)
+                const float flag_rear_allow_d = IsHumanTarget(c.player) ? 3.2f : 5.0f;
+                if (d > flag_rear_allow_d && dot < 0.0f) continue;
+                const float eff_d = spotted_eff_dist(d, c.is_spotted, c.player, dot);
                 if (eff_d >= best_eff_d) continue;
                 if (is_cand_smoke_blocked(c, d)) continue;
                 best_eff_d = eff_d;
@@ -2372,7 +2432,7 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
             const float dot = ((c.pos.x - my_pos.x) / d2) * fx_sr + ((c.pos.z - my_pos.z) / d2) * fz_sr;
             // Wave 2A (专题 A-补充): 补齐前向视锥门控，根除前靶进烟后 180° 瞬锁背身标记目标
             if (d > 5.5f && dot < ((d <= 15.0f) ? 0.34f : 0.57f)) continue;
-            const float eff_d = spotted_eff_dist(d, c.is_spotted, dot);
+            const float eff_d = spotted_eff_dist(d, c.is_spotted, c.player, dot);
             if (eff_d >= best_eff_d) continue;
             if (is_cand_smoke_blocked(c, d)) continue;
             best_eff_d = eff_d;
@@ -2423,14 +2483,23 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
 
         if (!close_danger) {
             auto is_ops_atk_prio_cand = [&](const LiveCandidate& c, float d, float dot_my) noexcept -> bool {
-                if (!ops_atk_mode || d < 12.0f || d > 95.0f) return false;
-                if (c.is_spotted != 0U && dot_my >= 0.57f) return true;
-                if (active_flag != nullptr && active_flag->valid && Dist2D(c.pos, active_flag->pos) <= 28.0f) {
+                // 方案 A：真人目标收紧至 60m/±40°+注意力抽样；Bot-vs-Bot 还原 v2.1.2 95m/±55° 攻方推进火力压制
+                const bool cand_is_human = IsHumanTarget(c.player);
+                const float max_ops_d = cand_is_human ? 60.0f : 95.0f;
+                if (!ops_atk_mode || d < 12.0f || d > max_ops_d) return false;
+                if (c.is_spotted != 0U &&
+                    (cand_is_human ? (notices_spotted(c.player) && dot_my >= 0.766f) : (dot_my >= 0.57f))) {
+                    return true;
+                }
+                if (active_flag != nullptr && active_flag->valid &&
+                    Dist2D(c.pos, active_flag->pos) <= 28.0f &&
+                    dot_my >= (cand_is_human ? 0.707f : 0.57f)) {
                     return true;
                 }
                 return false;
             };
             auto calc_tier = [&](const LiveCandidate& c, float d, float dot_my) noexcept -> int32_t {
+                const bool cand_is_human = IsHumanTarget(c.player);
                 bool aiming_at_me = false;
                 if (c.has_fwd != 0U && d > 1.0f) {
                     const float inv_d = 1.0f / d;
@@ -2443,16 +2512,32 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
                     }
                 }
                 if (c.is_sniper != 0U && aiming_at_me) return 3; // 最高危：正在瞄准我的敌方狙击手
-                // Wave S2-B1 (图2/5根治): 正在持续收割/压制我方的致命火力点（如趴地架枪机枪手），中远距兵种同级优先铲除！
-                if (IsGlobalHighThreat(c.player, now_tick) && d <= std::max(120.0f, eff_range)) return 3;
+                // Wave S2-B1 (图2/5根治): 正在持续收割/压制我方的致命火力点，收紧至武器有效射程 eff_range 内优先铲除
+                if (IsGlobalHighThreat(c.player, now_tick) && d <= eff_range) return 3;
                 if (bot_is_sniper && c.is_sniper != 0U) return 2; // 狙击手优先反狙暴露的敌方狙击手
                 if (aiming_at_me && d <= std::max(80.0f, eff_range)) return 2; // 中远程正在瞄准我的敌人
-                // 行动模式攻方：<=95m 前方已 3D 标记敌人（仅限屏内 dot>=0.57f）或活跃目标旗 <=28m 圈内守军享高优切靶压制
+                // 行动模式攻方：标红敌人或活跃目标旗 <=28m 圈内守军享高优切靶压制
                 if (is_ops_atk_prio_cand(c, d, dot_my)) return 2;
-                // 无目标时：优先集火烟外屏内 (dot>=0.57f) 已标记 (Spotted) 敌人
-                if (!has_cur_target && c.is_spotted != 0U && dot_my >= 0.57f && d >= 12.0f && d <= std::max(115.0f, eff_range)) return 2;
-                if (bot_is_sniper && !has_cur_target && d > 80.0f && d <= 200.0f) return 1; // 狙击 80..200m 超视距索敌
-                if (!bot_is_sniper && eff_range > 80.0f && !has_cur_target && d > 80.0f && d <= eff_range) return 1; // Phase 1 SLR/LMG 远距索敌
+                // 方案 A：无目标时主动锁标红敌人，真人严格收紧+注意力抽样，Bot-vs-Bot 还原 v2.1.2 常规标红集火
+                if (!has_cur_target && c.is_spotted != 0U && d >= 12.0f) {
+                    if (cand_is_human) {
+                        if (notices_spotted(c.player) &&
+                            ((bot_is_sniper && dot_my >= 0.82f && d <= std::min(eff_range, 150.0f)) ||
+                             (!bot_is_sniper && dot_my >= 0.80f && d <= std::min(eff_range, 58.0f)))) return 2;
+                    } else {
+                        if ((bot_is_sniper && d <= std::min(eff_range, 200.0f)) ||
+                            (!bot_is_sniper && dot_my >= 0.707f && d <= std::min(eff_range, 95.0f))) return 2;
+                    }
+                }
+                // 方案 A：>80m 超视距静默索敌，真人仅狙击手 ±35° 触发，Bot-vs-Bot 还原 v2.1.2 狙击/中远兵种索敌
+                if (!has_cur_target && d > 80.0f) {
+                    if (cand_is_human) {
+                        if (bot_is_sniper && dot_my >= 0.82f && d <= 200.0f) return 1;
+                    } else {
+                        if (bot_is_sniper && d <= 200.0f) return 1;
+                        if (!bot_is_sniper && eff_range >= 90.0f && d <= eff_range) return 1;
+                    }
+                }
                 return 0;
             };
 
@@ -2486,7 +2571,7 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
                     const float dot_my = ((c.pos.x - my_pos.x) / d2) * fx + ((c.pos.z - my_pos.z) / d2) * fz;
                     if (dot_my < ((d <= 15.0f) ? 0.34f : 0.57f)) continue;
                     if (is_cand_smoke_blocked(c, d)) continue;
-                    const float eff_d = spotted_eff_dist(d, c.is_spotted, dot_my);
+                    const float eff_d = spotted_eff_dist(d, c.is_spotted, c.player, dot_my);
                     if (eff_d < divert_d) {
                         divert_d = eff_d;
                         divert_i = i;
@@ -2504,7 +2589,7 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
             const bool allow_break_lock_for_t3  = is_mid_long_counter && (cur_tier < 3) && (now_tick >= aggro_sticky_until_[bot_idx]);
             const bool allow_break_lock_for_ops = ops_atk_mode && (cur_tier == 0) && (now_tick >= aggro_sticky_until_[bot_idx]);
             if (!cur_locked || allow_break_lock_for_t3 || allow_break_lock_for_ops) {
-                const float max_scan_dist = bot_is_sniper ? 200.0f : std::max(95.0f, eff_range);
+                const float max_scan_dist = bot_is_sniper ? 200.0f : eff_range;
                 int32_t best_i    = -1;
                 int32_t best_tier = cur_tier; // 必须严格高于当前目标威胁等级才切目标
                 float   best_d    = max_scan_dist + 1.0f;
@@ -2515,10 +2600,17 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
                     if (d < 0.05f || d > max_scan_dist) continue;
                     if (IsHumanTarget(c.player) && d > 15.0f &&
                         !HasRecentDirectAggroFrom(bot_idx, c.player, now_tick) &&
-                        !IsHoldingHumanFocusSlot(bot_idx, now_tick, c.player) &&
-                        CountActiveHumanFocusBots(now_tick, bot_idx, c.player) >=
-                            ComputeHumanFocusCap(now_tick, c.player)) {
-                        continue;
+                        !IsHoldingHumanFocusSlot(bot_idx, now_tick, c.player)) {
+                        const int32_t raw_hcap = ComputeHumanFocusCap(now_tick, c.player);
+                        // [经验参数: 非全局通缉真人 >45m 被动拉锁并发上限封顶 <=2 人，避免刚出生/远距标红即遭多人同时预瞄;
+                        //  边界失效场景: 玩家未满 180 伤通缉前在 45m 外连续点射时最多 2 名未挨打敌军主动转火，直接挨打者不受限]
+                        const int32_t eff_hcap =
+                            (d > 45.0f && !IsGlobalHighThreat(c.player, now_tick))
+                                ? std::min(raw_hcap, 2)
+                                : raw_hcap;
+                        if (CountActiveHumanFocusBots(now_tick, bot_idx, c.player) >= eff_hcap) {
+                            continue;
+                        }
                     }
                     const float d2 = std::max(1e-4f, Dist2D(my_pos, c.pos));
                     const float dot_my = ((c.pos.x - my_pos.x) / d2) * fx + ((c.pos.z - my_pos.z) / d2) * fz;
@@ -2532,7 +2624,7 @@ RefineDecision TargetingAggroSystem::EvaluateRefinePolicy(
                                                    (ops_atk_support || ops_atk_mode);
                     if (cur_locked && tier < 3 && !ops_atk_switch_ok) continue;
                     if (has_cur_target && cur_dist < 120.0f && tier < 3 && !ops_atk_switch_ok) continue;
-                    const float eff_d = spotted_eff_dist(d, c.is_spotted, dot_my);
+                    const float eff_d = spotted_eff_dist(d, c.is_spotted, c.player, dot_my);
                     if (tier > best_tier || (tier == best_tier && eff_d < best_d)) {
                         best_tier = tier;
                         best_d    = eff_d;
@@ -2606,19 +2698,21 @@ PeekScanResult TargetingAggroSystem::RunDoorwayPeekScan(
         if (std::fabs(c.pos.y - my_pos.y) > 12.0f) continue;
 
         const float d = Dist3D(my_pos, c.pos);
-        if (d < 1.0f || d > 48.0f) continue;
-        if (IsHumanTarget(c.player) && d > 15.0f &&
+        const bool cand_is_human = IsHumanTarget(c.player);
+        // 方案 A：真人 DoorwayPeek 上限 34m，Bot-vs-Bot 还原 v2.1.2 48m 窗口对枪距离
+        const float max_peek_d = cand_is_human ? 34.0f : 48.0f;
+        if (d < 1.0f || d > max_peek_d) continue;
+        if (cand_is_human && d > 15.0f &&
             !HasRecentDirectAggroFrom(bot_idx, c.player, now_tick) &&
             !IsHoldingHumanFocusSlot(bot_idx, now_tick, c.player) &&
             CountActiveHumanFocusBots(now_tick, bot_idx, c.player) >= ComputeHumanFocusCap(now_tick, c.player)) {
             continue;
         }
 
-        // 拟真人类前向视野（既减负省射线，又避免无烟状态下中远距侧身被超人级像素透窗秒锁）：
-        // <=12m 前向 180° (dot>=0)，12..28m 收窄至 120° (dot>=0.50)，>28m 收窄至 100° (dot>=0.643，贴近真人 FOV)
+        // [经验参数: <=12m 前向 180° (dot>=0), 12..20m 收窄至 120° (dot>=0.50), >20m 收窄至 ±45° (dot>=0.707); 边界失效场景: 超宽视角斜侧探头者需等 Bot 转头]
         const float d2 = std::max(1e-4f, Dist2D(my_pos, c.pos));
         const float dot = ((c.pos.x - my_pos.x) / d2) * fx + ((c.pos.z - my_pos.z) / d2) * fz;
-        const float min_dot = (d <= 12.0f) ? 0.0f : ((d <= 28.0f) ? 0.50f : 0.643f);
+        const float min_dot = (d <= 12.0f) ? 0.0f : ((d <= 20.0f) ? 0.50f : 0.707f);
         if (dot < min_dot) continue;
 
         // V4 修复：彻底移除 d>16m 与 c.is_spotted==0U 穿烟后门，任何 SmokeVis::Occluded 浓烟目标严禁打 Havok 探头射线
@@ -2647,8 +2741,9 @@ PeekScanResult TargetingAggroSystem::RunDoorwayPeekScan(
             }
         }
         const bool is_prev_peek = (peek_sticky_player_[bot_idx] != 0ULL && c.player == peek_sticky_player_[bot_idx]);
-        // 已标记 (Spotted) 可视目标集火加权由 5.0 提升至 6.5 (+30%)，仍低于正在瞄准我的高危敌人 (8.0)
-        const float score = d - (dot * 4.0f) - (c.is_spotted != 0U ? 6.5f : 0.0f) -
+        // 方案 A：真人取消已标记 -6.5m 探头插队霸权；Bot-vs-Bot 还原 v2.1.2 门洞集火
+        const float spotted_bonus = (!cand_is_human && c.is_spotted != 0U) ? 6.5f : 0.0f;
+        const float score = d - (dot * 4.0f) - spotted_bonus -
                             (aiming_at_me ? 8.0f : 0.0f) - (is_prev_peek ? 4.0f : 0.0f);
 
         int32_t ins = -1;
@@ -2714,43 +2809,40 @@ PeekScanResult TargetingAggroSystem::RunDoorwayPeekScan(
             res.aim_pt   = eye_pt;
             break;
         }
-        if (res.rays_used >= kMaxRays || rt.IsRaycastBudgetExhausted() != 0U || rt.GetBotRaycastBudget(bot_idx) == 0U) break;
-
-        // 3) 横向窄窗 (±0.20m @ p2y-0.14m) 与门洞侧身 (±0.36m @ p2y-0.08m) 探头点（严格位于真人物理肩宽内）
-        const float ldx = c.pos.x - my_pos.x;
-        const float ldz = c.pos.z - my_pos.z;
-        const float llen = std::sqrt(ldx * ldx + ldz * ldz);
-        if (llen <= 0.5f) continue;
-        const float px = -ldz / llen;
-        const float pz =  ldx / llen;
-
-        const uint64_t scan_phase = (now_tick / 4ULL) + static_cast<uint64_t>(bot_idx + r);
-        const float first_sign = ((scan_phase & 1ULL) == 0ULL) ? 1.0f : -1.0f;
-        const bool single_cand = (top_cnt == 1);
-        const int32_t side_tries = (single_cand && r == 0 && top_dist[r] <= 48.0f) ? 2 : 1;
-        for (int32_t s = 0; s < side_tries && res.rays_used < kMaxRays; ++s) {
-            if (rt.IsRaycastBudgetExhausted() != 0U || rt.GetBotRaycastBudget(bot_idx) == 0U) break;
-            const bool use_narrow = single_cand ? (s == 0) : (((scan_phase >> 1ULL) & 1ULL) == 0ULL);
-            const float lat_mag = use_narrow ? 0.20f : 0.36f;
-            const float lat_sgn = (s == 0) ? first_sign : -first_sign;
-            const float lat_y   = use_narrow ? std::max(c.pos.y + 0.45f, p2y - 0.14f)
-                                             : std::max(c.pos.y + 0.45f, p2y - 0.08f);
-            const Vec3 peek_pt{c.pos.x + px * (lat_sgn * lat_mag), lat_y, c.pos.z + pz * (lat_sgn * lat_mag)};
-            ++res.rays_used;
-            ++ray_calls_window_;
-            if (rt.BotRaycastClear(bot_idx, eye_start, peek_pt, my_soldier, c.soldier) != 0U) {
-                res.found    = true;
-                res.cand_idx = ci;
-                res.aim_pt   = peek_pt;
-                break;
+        // 3) 方案 A：对真人目标严禁侧向肩探针（防止玩家主视角未过墙前提前偷跑反应倒计时）；
+        //    对 Bot-vs-Bot 目标还原 v2.1.2 侧肩门洞探针，保持室内窄门交火活跃度
+        if (!IsHumanTarget(c.player) && res.rays_used < kMaxRays &&
+            rt.IsRaycastBudgetExhausted() == 0U && rt.GetBotRaycastBudget(bot_idx) > 0U) {
+            const float ldx = c.pos.x - my_pos.x;
+            const float ldz = c.pos.z - my_pos.z;
+            const float llen = std::hypot(ldx, ldz);
+            if (llen > 1.0f) {
+                const float px = -ldz / llen;
+                const float pz =  ldx / llen;
+                const float lat_offsets[2] = {0.18f, -0.18f};
+                bool lat_hit = false;
+                for (int k = 0; k < 2 && res.rays_used < kMaxRays; ++k) {
+                    if (rt.IsRaycastBudgetExhausted() != 0U || rt.GetBotRaycastBudget(bot_idx) == 0U) break;
+                    const Vec3 lat_pt{c.pos.x + px * lat_offsets[k], eye_y, c.pos.z + pz * lat_offsets[k]};
+                    ++res.rays_used;
+                    ++ray_calls_window_;
+                    if (rt.BotRaycastClear(bot_idx, eye_start, lat_pt, my_soldier, c.soldier) != 0U) {
+                        res.found    = true;
+                        res.cand_idx = ci;
+                        res.aim_pt   = lat_pt;
+                        lat_hit      = true;
+                        break;
+                    }
+                }
+                if (lat_hit) break;
             }
         }
-        if (res.found) break;
     }
 
     if (res.found) {
         peek_sticky_player_[bot_idx] = cands[res.cand_idx].player;
-        peek_sticky_until_[bot_idx]  = now_tick + 18ULL; // 0.60s 短粘性，防下帧原生单轴射线闪烁清零
+        // 方案 A：真人探头粘性 10t (0.33s)，Bot-vs-Bot 还原 v2.1.2 18t (0.60s)
+        peek_sticky_until_[bot_idx]  = now_tick + (IsHumanTarget(cands[res.cand_idx].player) ? 10ULL : 18ULL);
         peek_sticky_aim_[bot_idx]    = res.aim_pt;
     } else {
         // 敌人已缩回墙后：立即释放粘性，<=0.13s 丢视绝不锁墙
@@ -2887,6 +2979,46 @@ void TargetingAggroSystem::RefineTargetWithCandidates(
         cur_sol       = 0ULL;
         has_tgt       = 0U;
         has_valid_cur = false;
+    }
+
+    // v2.1.3 方案 A：仅对真人目标反制原生 misaka 220° 宽视锥背后盲区锁敌（>6m dot<0）与 >55m 超额被动围射；
+    // Bot-vs-Bot 保持 v2.1.2 原生接战，确保战场整体推进与胜负平衡零回归
+    if (has_valid_cur && std::isfinite(my_yaw) && IsHumanTarget(cur_pp)) {
+        const bool already_locked_same =
+            (target_lock_player_[bot_idx] == cur_pp && now_tick < target_lock_until_[bot_idx]);
+        const bool direct_hit_same = HasRecentDirectAggroFrom(bot_idx, cur_pp, now_tick);
+        if (!already_locked_same && !direct_hit_same) {
+            const float nat_d3 = Dist3D(my_pos, cur_pos);
+            const float nat_d2 = Dist2D(my_pos, cur_pos);
+            bool clear_unfair_native = false;
+            // [经验参数: >6.0m 背后半球 (dot<0) 剥离原生 220° 视锥对真人绕后秒锁; 边界失效场景: 贴身 <=6m 背后脚步仍可察觉]
+            if (nat_d3 > 6.0f && nat_d2 > 0.5f) {
+                const float fx_n = -std::sin(my_yaw);
+                const float fz_n =  std::cos(my_yaw);
+                const float dot_n = ((cur_pos.x - my_pos.x) / nat_d2) * fx_n +
+                                    ((cur_pos.z - my_pos.z) / nat_d2) * fz_n;
+                if (dot_n < 0.0f) {
+                    clear_unfair_native = true;
+                }
+            }
+            // [经验参数: 仅 >55m 超远距非通缉真人且无友军 AI 分流时清空超额被动锁，保底允许 2 名敌军自然接战]
+            if (!clear_unfair_native &&
+                nat_d3 > 55.0f &&
+                !IsGlobalHighThreat(cur_pp, now_tick) &&
+                !IsHoldingHumanFocusSlot(bot_idx, now_tick, cur_pp)) {
+                constexpr int32_t kSoloFarPassiveCap = 2;
+                if (CountActiveHumanFocusBots(now_tick, bot_idx, cur_pp) >= kSoloFarPassiveCap) {
+                    clear_unfair_native = true;
+                }
+            }
+            if (clear_unfair_native) {
+                (void)SehClearCombatStateTarget(combat_state_ptr);
+                cur_pp        = 0ULL;
+                cur_sol       = 0ULL;
+                has_tgt       = 0U;
+                has_valid_cur = false;
+            }
+        }
     }
 
     const int32_t bot_rank = rt.ReadBotRank(bot_idx);
@@ -3110,7 +3242,11 @@ void TargetingAggroSystem::RefineTargetWithCandidates(
                     }
                     const bool close_or_aggro_interrupt = has_other_close_enemy || has_active_close_aggro;
                     const bool close_emergency_b = native_switched_to_b && (cur_dist < 14.0f || cur_dist < locked_dist);
-                    if (!close_emergency_b && !close_or_aggro_interrupt && target_lock_lost_ticks_[bot_idx] <= 12U) {
+                    const bool locked_is_human = IsHumanTarget(locked_pp);
+                    const uint8_t micro_hold_ticks = locked_is_human ? 8U : 12U;
+                    const uint8_t lost_wait_ticks  = locked_is_human ? 15U : 27U;
+                    // 方案 A：真人微遮挡保锁 8t (0.27s) / 失视等待 15t (0.50s)；Bot-vs-Bot 还原 v2.1.2 (12t / 27t)
+                    if (!close_emergency_b && !close_or_aggro_interrupt && target_lock_lost_ticks_[bot_idx] <= micro_hold_ticks) {
                         const Vec3 hold_aim = saved_valid ? saved_aim : lock_aim;
                         if (native_switched_to_b) {
                             (void)SehWriteCombatStateTarget(combat_state_ptr, lc.player, lc.soldier, now_tick, lc.pos, hold_aim, false, false);
@@ -3125,8 +3261,7 @@ void TargetingAggroSystem::RefineTargetWithCandidates(
                         target_lock_lost_ticks_[bot_idx]    = 0U;
                         target_lock_aim_[bot_idx]           = cur_pos;
                         // 不再直接 return，允许后续按正常滞回/高危策略继续评估（此时 lock 与 SC710 均已统一指向 B）
-                    } else if (!close_or_aggro_interrupt && target_lock_lost_ticks_[bot_idx] <= 27U) {
-                        // ③ 原生也无其他目标（SC710 为空或仍指向 A）：温和等待 A 探头至多 0.9s (27t)，绝无分裂
+                    } else if (!close_or_aggro_interrupt && target_lock_lost_ticks_[bot_idx] <= lost_wait_ticks) {
                         return;
                     } else {
                         target_lock_player_[bot_idx]        = 0ULL;
@@ -3156,11 +3291,15 @@ void TargetingAggroSystem::RefineTargetWithCandidates(
             target_lock_aim_[bot_idx]           = cur_pos;
         }
     } else if (has_valid_cur && !cur_smoke_occluded && cur_pp != 0ULL && now_tick >= target_lock_until_[bot_idx]) {
+        const int32_t eff_prelock_cap =
+            (cur_dist > 55.0f && !IsGlobalHighThreat(cur_pp, now_tick))
+                ? std::max(ComputeHumanFocusCap(now_tick, cur_pp), 2)
+                : ComputeHumanFocusCap(now_tick, cur_pp);
         const bool over_human_cap_prelock =
             IsHumanTarget(cur_pp) && (cur_dist > 18.0f) &&
             !HasRecentDirectAggroFrom(bot_idx, cur_pp, now_tick) &&
             !IsHoldingHumanFocusSlot(bot_idx, now_tick, cur_pp) &&
-            (CountActiveHumanFocusBots(now_tick, bot_idx, cur_pp) >= ComputeHumanFocusCap(now_tick, cur_pp));
+            (CountActiveHumanFocusBots(now_tick, bot_idx, cur_pp) >= eff_prelock_cap);
         if (!over_human_cap_prelock) {
             target_lock_player_[bot_idx]        = cur_pp;
             target_lock_until_[bot_idx]         = now_tick + lock_dur;
@@ -3180,27 +3319,27 @@ void TargetingAggroSystem::RefineTargetWithCandidates(
             ++shared->peek_detections;
             return true;
         }
-        // Wave S2-A3: 仅在两次 4t 扫描间隙且目标位于正前方窄锥 (dot>=0.50f, <=60°) 时温和维持保锁，
-        // 且写回时强制 set_visible=false（严禁在无真实可见目标时伪造 visible=1 引起空地抽搐甩枪！）
-        if (!has_valid_cur && now_tick < peek_sticky_until_[bot_idx] && peek_sticky_player_[bot_idx] != 0ULL &&
-            (peek_sticky_until_[bot_idx] - now_tick) >= 8ULL) {
-            const float fx = -std::sin(safe_yaw);
-            const float fz =  std::cos(safe_yaw);
+        // 方案 A：真人目标禁止 peek_sticky 隐身写回（防躲墙后预锁）；Bot-vs-Bot 还原 v2.1.2 扫帧间隙保位
+        if (!has_valid_cur &&
+            peek_sticky_player_[bot_idx] != 0ULL &&
+            now_tick < peek_sticky_until_[bot_idx] &&
+            !IsHumanTarget(peek_sticky_player_[bot_idx])) {
             for (int32_t i = 0; i < valid_cnt; ++i) {
-                const LiveCandidate& c = cands[i];
-                if (c.player != peek_sticky_player_[bot_idx] || c.team == my_team || c.on_foot == 0U) continue;
-                const float d = Dist3D(my_pos, c.pos);
-                const float d2 = std::max(1e-4f, Dist2D(my_pos, c.pos));
-                const float dot = ((c.pos.x - my_pos.x) / d2) * fx + ((c.pos.z - my_pos.z) / d2) * fz;
-                const Vec3 c_torso{c.pos.x, c.pos.y + 1.05f, c.pos.z};
-                if (d >= 0.5f && d <= 48.0f && dot >= 0.50f &&
-                    !(smoke_on &&
-                      ComputeSmokeVisibility(eye_self, c_torso, now_tick, &rt, bot_idx, my_soldier, c.soldier) ==
-                          SmokeVis::Occluded)) {
-                    (void)SehWriteCombatStateTarget(combat_state_ptr, c.player, c.soldier, now_tick, c.pos, peek_sticky_aim_[bot_idx], false, false);
-                    return true;
+                const LiveCandidate& sc = cands[i];
+                if (sc.player == peek_sticky_player_[bot_idx] && sc.team != my_team && sc.on_foot != 0U) {
+                    const float sd = Dist3D(my_pos, sc.pos);
+                    const Vec3 sc_torso{sc.pos.x, cand_p1_y[i], sc.pos.z};
+                    const bool sc_smoked =
+                        smoke_on &&
+                        (ComputeSmokeVisibility(eye_self, sc_torso, now_tick, &rt, bot_idx, my_soldier, sc.soldier) ==
+                         SmokeVis::Occluded);
+                    if (sd <= 48.0f && !sc_smoked && IsFiniteVec3(peek_sticky_aim_[bot_idx])) {
+                        (void)SehWriteCombatStateTarget(
+                            combat_state_ptr, sc.player, sc.soldier, now_tick, sc.pos, peek_sticky_aim_[bot_idx], false, false);
+                        return true;
+                    }
+                    break;
                 }
-                break;
             }
         }
         return false;
@@ -3307,11 +3446,15 @@ void TargetingAggroSystem::RefineTargetWithCandidates(
                 }
             } else if (has_valid_cur &&
                        (target_lock_player_[bot_idx] == 0ULL || now_tick >= target_lock_until_[bot_idx])) {
+                const int32_t eff_hold_cap =
+                    (cur_dist > 55.0f && !IsGlobalHighThreat(cur_pp, now_tick))
+                        ? std::max(ComputeHumanFocusCap(now_tick, cur_pp), 2)
+                        : ComputeHumanFocusCap(now_tick, cur_pp);
                 const bool over_human_cap_hold =
                     IsHumanTarget(cur_pp) && (cur_dist > 18.0f) &&
                     !HasRecentDirectAggroFrom(bot_idx, cur_pp, now_tick) &&
                     !IsHoldingHumanFocusSlot(bot_idx, now_tick, cur_pp) &&
-                    (CountActiveHumanFocusBots(now_tick, bot_idx, cur_pp) >= ComputeHumanFocusCap(now_tick, cur_pp));
+                    (CountActiveHumanFocusBots(now_tick, bot_idx, cur_pp) >= eff_hold_cap);
                 if (!over_human_cap_hold) {
                     // 为原生选中的晴朗有效目标补足粘性锁（趴地支援 3.0s / 医疗侦察 1.8s），切断多目标高频抽搐
                     target_lock_player_[bot_idx]        = cur_pp;
@@ -3349,7 +3492,7 @@ void TargetingAggroSystem::RefineTargetWithCandidates(
         return;
     }
 
-    // 红队防无视遮挡硬校验（双点射线：胸口挡住时自动补测头肩，解决二楼窗台与定点机枪护盾挡胸问题；
+    // 红队防穿墙硬校验（双点射线：胸口挡住时自动补测头肩，解决二楼窗台与定点机枪护盾挡胸问题；
     // 封闭坦克/装甲车内士兵双点均撞装甲返回 0，天然过滤零误射重坦）
     if (!IsValidUserPtr(my_soldier)) {
         rollback_human_grant_if_uncommitted();
@@ -3533,7 +3676,7 @@ bool TargetingAggroSystem::HasRecentDirectAggroFrom(int32_t bot_idx,
     }
     for (int32_t s = 0; s < kMaxAggroSlots; ++s) {
         const AggroEntry& ae = aggro_[bot_idx][s];
-        if (ae.attacker_player == attacker_player && ae.score >= 8.0f &&
+        if (ae.attacker_player == attacker_player && ae.is_direct != 0U && ae.score >= 8.0f &&
             now_tick >= ae.last_hit_tick && (now_tick - ae.last_hit_tick) <= 90ULL) {
             return true;
         }
@@ -3588,6 +3731,8 @@ bool TargetingAggroSystem::FindNearestSpottedEnemy(int32_t my_team,
     for (int32_t i = 0; i < frame_valid_cnt_ && i < kMaxRefineCandidates; ++i) {
         const LiveCandidate& c = frame_cands_[i];
         if (c.is_spotted == 0U || c.on_foot == 0U) continue;
+        // 方案 A：禁止 Bot 未通视时借 28m 标红穿墙视野冲刺直扑真人玩家，仅保留 Bot-vs-Bot 28m 推进追击
+        if (IsHumanTarget(c.player)) continue;
         if (c.team == my_team || (c.team != 1 && c.team != 2)) continue;
         if (std::fabs(c.pos.y - my_pos.y) > 3.0f) continue;
         const float dx = c.pos.x - my_pos.x;

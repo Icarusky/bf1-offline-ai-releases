@@ -283,4 +283,13 @@ private:
     std::atomic<uint32_t> last_match_max_bot_cap_{0U};
 };
 
+// v2.1.3 纯只读 Frostbite EntryInputState F1-F8 换座按键与车内座位顺序映射（零硬编码槽位号，动态查引擎原生哈希表）
+uint32_t ReadEntryInputFKeyMaskFromTable(uintptr_t table_ptr,
+                                         uint32_t  analog_cnt,
+                                         uint32_t  dig_base,
+                                         uint32_t  total_cnt,
+                                         uintptr_t entry_input) noexcept;
+uint32_t ReadEntryInputFKeyMask(uintptr_t bf1_base, uintptr_t entry_input) noexcept;
+uint32_t MapVehicleFKeyToSeatId(uintptr_t veh, uint32_t key_idx) noexcept;
+
 } // namespace bf1

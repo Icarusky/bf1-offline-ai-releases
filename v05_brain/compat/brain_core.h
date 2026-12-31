@@ -360,7 +360,8 @@ private:
                                     bool is_armor,
                                     uint64_t now_tick,
                                     float cached_hp,
-                                    bool ops_push = false) noexcept;
+                                    bool ops_push = false,
+                                    bool ops_retreating_def = false) noexcept;
 
     void RefreshEdgeCostCache() noexcept;
     void SyncBotRanksForPreset() noexcept;
